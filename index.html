@@ -238,21 +238,35 @@ function limb(parent, color, a, b, r1, r2) {    // tapered segment with a rounde
   m.quaternion.setFromUnitVectors(V(0,1,0), dir.normalize());
   ball(r2, color, parent, b.x,b.y,b.z);
 }
+function curlPaw(paw, amounts) {      // 0 = open, 1 = curled
+  paw.userData.fingers.forEach((f,i) => {
+    const a = THREE.MathUtils.clamp(+amounts[i] || 0, 0, 1);
+    if (i === 2) { f.root.rotation.set(-0.7*a, 0.6*a, 0); f.end.rotation.y = 0.7*a; }
+    else { f.root.rotation.x = -1.1*a; f.end.rotation.x = -1.3*a; }
+  });
+}
 function paw(parent) {                         // built as a left paw, mirrored for the right
   const g = new THREE.Group();
   const SKIN = 0x34373f, PAD = 0xe0919f, CLAW = 0xf3ead6;
   oval(0.068, SKIN, g, 0,0,0.005, 1.1,0.6,1.1);                         // palm
   oval(0.036, PAD, g, 0,-0.036,0.012, 1.2,0.4,1);                       // palm pad
-  const finger = (base, knuckle, tip, r) => {
-    limb(g, SKIN, base, knuckle, r*1.15, r);
-    limb(g, SKIN, knuckle, tip, r, r*0.82);
-    oval(r*0.8, PAD, g, tip.x, tip.y-r*0.55, tip.z, 1,0.5,1.2);         // toe bean
-    const claw = mesh(new THREE.ConeGeometry(r*0.4, 0.032, 8), CLAW, g, tip.x, tip.y-0.004, tip.z-0.024);
-    claw.rotation.x = -1.9;                                             // points forward, curving down
+  const finger = (base, knuckle, tip, r) => {   // two joints, so it can curl
+    const root = new THREE.Group(), end = new THREE.Group();
+    root.position.copy(base); g.add(root);
+    end.position.copy(knuckle).sub(base); root.add(end);
+    const t = tip.clone().sub(knuckle);
+    limb(root, SKIN, V(), end.position.clone(), r*1.15, r);
+    limb(end, SKIN, V(), t, r, r*0.82);
+    oval(r*0.8, PAD, end, t.x, t.y-r*0.55, t.z, 1,0.5,1.2);
+    const claw = mesh(new THREE.ConeGeometry(r*0.4, 0.032, 8), CLAW, end, t.x, t.y-0.004, t.z-0.024);
+    claw.rotation.x = -1.9;
+    return { root, end };
   };
-  for (const [x,len] of [[-0.052,0.85],[-0.018,1],[0.018,1.05],[0.05,0.9]])
-    finger(V(x,0,-0.045), V(x*1.2,0.012,-0.045-0.045*len), V(x*1.35,-0.006,-0.045-0.085*len), 0.018);
-  finger(V(0.055,-0.005,0.025), V(0.095,-0.008,-0.005), V(0.112,-0.022,-0.04), 0.021);   // thumb
+  g.userData.fingers = [                        // index, middle, thumb
+    finger(V(0.032,0,-0.045), V(0.04,0.012,-0.092), V(0.045,-0.006,-0.132), 0.023),
+    finger(V(-0.032,0,-0.045), V(-0.04,0.012,-0.092), V(-0.045,-0.006,-0.132), 0.023),
+    finger(V(0.055,-0.005,0.025), V(0.095,-0.008,-0.005), V(0.112,-0.022,-0.04), 0.023)
+  ];
   limb(g, 0x7d848e, V(0,0,0.11), V(0,0,0.055), 0.058, 0.046);           // furry wrist
   for (let k=0;k<6;k++) {                                               // fur tufts
     const a = k*1.047;
@@ -460,6 +474,15 @@ function drawPlayer() {
     h.model.position.copy(local);
     h.model.quaternion.copy(h.grip.quaternion);
     h.model.scale.x = -h.side;
+    const b = h.source.gamepad ? h.source.gamepad.buttons : [];
+    const want = [
+      b[0] ? b[0].value : 0,                                   // trigger: index finger
+      b[1] ? b[1].value : 0,                                   // grip: middle finger
+      [3,4,5].some(k => b[k] && (b[k].touched || b[k].pressed)) ? 1 : 0   // thumb buttons or stick
+    ];
+    h.curl = h.curl || [0,0,0];
+    want.forEach((v,k) => h.curl[k] += (v - h.curl[k])*0.35);
+    curlPaw(h.model, h.curl);
     const shoulder = V(h.side*0.18, -0.28, 0).applyAxisAngle(UP, yaw).add(head);
     const dir = local.clone().sub(shoulder);
     h.arm.position.copy(shoulder).addScaledVector(dir, 0.5);
@@ -682,6 +705,7 @@ function network(time) {
       if (s[k]) a[k].position.fromArray(s[k]);
       if (nums(s[k+'q'],4)) a[k].quaternion.fromArray(s[k+'q']);
       a[k].scale.x = k === 'l' ? 1 : -1;
+      if (nums(s[k+'f'],3)) curlPaw(a[k], s[k+'f']);
     }
   });
   if ((it !== null || marked.size) && !hostLink && !links.size) { resetRound(); showTag(); }   // alone again
@@ -695,11 +719,16 @@ function network(time) {
     const h = hands.find(h => h.source && h.side === side);
     return h ? rig.quaternion.clone().multiply(h.grip.quaternion).toArray() : null;
   };
+  const fingers = side => {
+    const h = hands.find(h => h.source && h.side === side);
+    return h && h.curl ? h.curl : null;
+  };
   const me = {
     p: head.clone().applyQuaternion(rig.quaternion).add(rig.position).toArray(),
     q: rig.quaternion.clone().multiply(face.quaternion).toArray(),
     l: hand(-1), r: hand(1), h: worn, n: myName, c: colour, o: og.on,
-    lq: turn(-1), rq: turn(1)
+    lq: turn(-1), rq: turn(1),
+    lf: fingers(-1), rf: fingers(1)
   };
   if (hostLink) hostLink.send(me);
   else {
