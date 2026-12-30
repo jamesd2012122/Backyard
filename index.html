@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Backyard Bandits</title>
+<style>
+  body { margin:0; overflow:hidden; font-family:system-ui,sans-serif; }
+  #ui { position:fixed; left:20px; bottom:20px; max-width:320px; background:#1f3a5f; color:#fff; padding:16px; border-radius:12px; }
+  h1 { margin:0 0 8px; font-size:24px; }
+  button { font-size:18px; padding:10px 18px; border:0; border-radius:8px; background:#ffd23f; color:#1f3a5f; font-weight:700; }
+</style>
+</head>
+<body>
+<div id="ui">
+  <h1>Backyard Bandits</h1>
+  <p>Push off the ground and walls with your hands to move. Touch all the raccoons to tag them. Right stick turns.</p>
+  <button id="go" disabled>Checking for VR…</button>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const V = (x=0,y=0,z=0) => new THREE.Vector3(x,y,z);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x8fd0f5);
+scene.fog = new THREE.Fog(0x8fd0f5, 25, 60);
+const camera = new THREE.PerspectiveCamera(75, innerWidth/innerHeight, 0.05, 100);
+const renderer = new THREE.WebGLRenderer({ antialias:true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.xr.enabled = true;
+renderer.xr.setReferenceSpaceType('local');
+document.body.appendChild(renderer.domElement);
+addEventListener('resize', () => {
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+scene.add(new THREE.HemisphereLight(0xffffff, 0x557744, 0.9));
+const sun = new THREE.DirectionalLight(0xfff2cc, 0.6);
+sun.position.set(5,10,3);
+scene.add(sun);
+
+const mat = c => new THREE.MeshLambertMaterial({ color:c });
+function mesh(geo, color, parent, x=0, y=0, z=0) {
+  const m = new THREE.Mesh(geo, mat(color));
+  m.position.set(x,y,z);
+  parent.add(m);
+  return m;
+}
+const ball = (r,c,p,x,y,z) => mesh(new THREE.SphereGeometry(r,12,10), c, p, x,y,z);
+
+/* ---------- Map: every block() is solid and climbable ---------- */
+const solids = [];
+function block(x,y,z, w,h,d, color) {
+  mesh(new THREE.BoxGeometry(w,h,d), color, scene, x,y,z);
+  solids.push(new THREE.Box3(V(x-w/2,y-h/2,z-d/2), V(x+w/2,y+h/2,z+d/2)));
+}
+block(0,-0.5,0, 30,1,30, 0x5fa844);                       // lawn
+for (const s of [-1,1]) {                                  // fence
+  block(s*15,1.5,0, 0.5,3,30, 0xb98252);
+  block(0,1.5,s*15, 30,3,0.5, 0xc48c59);
+}
+for (const [x,z] of [[-7,-7],[8,-5],[-9,6]]) {             // trees
+  block(x,2.5,z, 0.9,5,0.9, 0x7a4f2e);
+  block(x+1.2,2.6,z, 1.6,0.3,0.7, 0x7a4f2e);
+  block(x,5.6,z, 3.5,1.4,3.5, 0x2f7d3a);
+}
+block(7,1.2,8, 4,2.4,3, 0xc8452f);                         // shed
+block(7,2.55,8, 4.6,0.3,3.6, 0x39404d);                    // shed roof
+block(4.2,0.5,8, 1,1,1, 0xd9a441);                         // crate step
+block(0,0.8,-9, 5,0.3,3, 0xa86f43);                        // deck
+for (const x of [-2.2,2.2]) block(x,0.33,-9, 0.3,0.66,2.8, 0x80522f);
+block(-2,0.7,3, 2.4,0.3,1.2, 0xe0b36a);                    // picnic table
+block(-2,0.3,3, 0.4,0.6,0.8, 0x80522f);
+for (let i=0;i<4;i++) block(1+i*1.4,0.3+i*0.35,-2-i*0.4, 0.8,0.6+i*0.7,0.8, 0x8d939c); // stumps
+
+/* ---------- Player model: raccoon ---------- */
+function paw(parent) {
+  const g = new THREE.Group();
+  ball(0.08, 0x3a3f47, g);
+  for (const x of [-0.05,0,0.05]) ball(0.03, 0x3a3f47, g, x,0,-0.085);
+  parent.add(g);
+  return g;
+}
+function raccoon() {
+  const g = new THREE.Group();
+  ball(0.28, 0x7d848e, g, 0,0.35,0).scale.y = 1.2;
+  ball(0.2, 0xd9dbe0, g, 0,0.34,-0.13);
+  ball(0.22, 0x8b929c, g, 0,0.82,0);
+  mesh(new THREE.BoxGeometry(0.34,0.1,0.08), 0x22252b, g, 0,0.85,-0.18);
+  for (const s of [-1,1]) {
+    ball(0.035, 0xffffff, g, s*0.08,0.85,-0.225);
+    mesh(new THREE.ConeGeometry(0.08,0.14,8), 0x55595f, g, s*0.14,1.04,0);
+    ball(0.09, 0x3a3f47, g, s*0.3,0.15,-0.1);
+    ball(0.09, 0x3a3f47, g, s*0.15,0.08,0);
+  }
+  ball(0.05, 0x111111, g, 0,0.77,-0.22);
+  for (let i=0;i<5;i++) ball(0.11-i*0.008, i%2 ? 0x22252b : 0x8b929c, g, 0,0.2+i*0.07,0.3+i*0.1);
+  return g;
+}
+
+const rig = new THREE.Group();
+rig.position.set(0,1,0);
+rig.add(camera);
+scene.add(rig);
+const body = new THREE.Group();
+ball(0.2, 0x7d848e, body).scale.y = 1.3;
+rig.add(body);
+
+const hands = [0,1].map(i => {
+  const grip = renderer.xr.getControllerGrip(i);
+  rig.add(grip);
+  const arm = mesh(new THREE.CylinderGeometry(0.05,0.065,1,8), 0x7d848e, rig);
+  const h = { grip, arm, model:paw(rig), anchor:null, normal:V(), side:i ? 1 : -1, source:null };
+  grip.addEventListener('connected', e => {
+    h.source = e.data;
+    h.side = e.data.handedness === 'left' ? -1 : 1;
+  });
+  grip.addEventListener('disconnected', () => { h.source = null; h.anchor = null; });
+  return h;
+});
+
+/* ---------- Tag targets ---------- */
+const npcs = [[4,-4],[-5,2],[3,6],[-6,-10]].map(([x,z]) => {
+  const m = raccoon();
+  m.position.set(x,0,z);
+  scene.add(m);
+  return { m, angle:Math.random()*6.28, tagged:false };
+});
+const canvas = document.createElement('canvas');
+canvas.width = 512; canvas.height = 128;
+const tex = new THREE.CanvasTexture(canvas);
+function sign(text) {
+  const c = canvas.getContext('2d');
+  c.fillStyle = '#1f3a5f'; c.fillRect(0,0,512,128);
+  c.fillStyle = '#ffd23f'; c.font = 'bold 56px sans-serif'; c.textAlign = 'center';
+  c.fillText(text,256,84);
+  tex.needsUpdate = true;
+}
+const board = new THREE.Mesh(new THREE.PlaneGeometry(3,0.75), new THREE.MeshBasicMaterial({ map:tex }));
+board.position.set(0,2,-7);
+scene.add(board);
+let count = 0, resetAt = 0;
+sign('Tagged 0 / ' + npcs.length);
+
+/* ---------- Collision: push a sphere out of all solids ---------- */
+function collide(p, r) {
+  let normal = null;
+  for (const b of solids) {
+    const c = b.clampPoint(p, V());
+    const d = p.distanceTo(c);
+    if (d >= r) continue;
+    let n;
+    if (d > 1e-5) {
+      n = p.clone().sub(c).divideScalar(d);
+      p.copy(c).addScaledVector(n, r);
+    } else {                       // centre is inside: exit by the nearest face
+      let best = Infinity, axis, dir;
+      for (const a of ['x','y','z']) {
+        if (p[a]-b.min[a] < best) { best = p[a]-b.min[a]; axis = a; dir = -1; }
+        if (b.max[a]-p[a] < best) { best = b.max[a]-p[a]; axis = a; dir = 1; }
+      }
+      n = V(); n[axis] = dir;
+      p[axis] = (dir > 0 ? b.max[axis] : b.min[axis]) + dir*r;
+    }
+    normal = n;
+  }
+  return normal;
+}
+
+/* ---------- Movement ---------- */
+const ARM = 1.4;            // arm reach multiplier
+const JUMP = 1.15;          // launch strength
+const MAX_SPEED = 7;
+const velocity = V(), history = [], head = V();
+let wasHolding = false, turned = false;
+
+function handTarget(h) {    // hand position relative to the rig, with longer arms
+  return h.grip.position.clone().sub(head).multiplyScalar(ARM).add(head).applyQuaternion(rig.quaternion);
+}
+function buzz(h) {
+  const a = h.source && h.source.gamepad && h.source.gamepad.hapticActuators;
+  if (a && a[0]) a[0].pulse(0.4, 30);
+}
+function snapTurn(angle) {
+  const before = head.clone().applyQuaternion(rig.quaternion);
+  rig.rotateY(angle);
+  rig.position.add(before).sub(head.clone().applyQuaternion(rig.quaternion));
+  hands.forEach(h => h.anchor = null);
+}
+
+function move(dt) {
+  const start = rig.position.clone();
+  if (!wasHolding) {
+    velocity.y -= 9.8*dt;
+    rig.position.addScaledVector(velocity, dt);
+  }
+  const push = V();
+  let holding = 0;
+  for (const h of hands) {
+    if (!h.source) continue;
+    const target = handTarget(h).add(rig.position);
+    if (h.anchor) {
+      const off = target.clone().sub(h.anchor);
+      if (off.dot(h.normal) > 0.04 || off.length() > 1) h.anchor = null;
+    }
+    if (!h.anchor) {
+      const p = target.clone();
+      const n = collide(p, 0.08);
+      if (n) { h.anchor = p; h.normal.copy(n); buzz(h); }
+    }
+    if (h.anchor) { push.add(h.anchor).sub(target); holding++; }
+  }
+  if (holding) rig.position.addScaledVector(push, 1/holding);
+
+  // keep head and body out of walls and floor
+  for (const [drop, r] of [[0,0.18],[0.45,0.22]]) {
+    const p = head.clone().applyQuaternion(rig.quaternion).add(rig.position);
+    p.y -= drop;
+    const before = p.clone();
+    const n = collide(p, r);
+    if (!n) continue;
+    rig.position.add(p.sub(before));
+    const into = velocity.dot(n);
+    if (into < 0) velocity.addScaledVector(n, -into);
+    if (n.y > 0.7 && !holding) velocity.multiplyScalar(Math.max(0, 1-8*dt));
+  }
+
+  if (holding) {
+    history.push(rig.position.clone().sub(start).divideScalar(dt));
+    if (history.length > 6) history.shift();
+    velocity.set(0,0,0);
+  } else if (wasHolding && history.length) {
+    velocity.set(0,0,0);
+    history.forEach(v => velocity.add(v));
+    velocity.multiplyScalar(JUMP/history.length).clampLength(0, MAX_SPEED);
+    history.length = 0;
+  }
+  wasHolding = holding > 0;
+  if (rig.position.y < -8) { rig.position.set(0,1,0); velocity.set(0,0,0); }
+}
+
+function drawPlayer() {
+  body.position.set(head.x, head.y-0.42, head.z+0.02);
+  for (const h of hands) {
+    h.arm.visible = h.model.visible = !!h.source;
+    if (!h.source) continue;
+    // where the paw is drawn: stuck to the surface while touching
+    const world = h.anchor ? h.anchor.clone() : handTarget(h).add(rig.position);
+    const local = rig.worldToLocal(world);
+    h.model.position.copy(local);
+    h.model.quaternion.copy(h.grip.quaternion);
+    const shoulder = V(head.x + h.side*0.18, head.y-0.28, head.z);
+    const dir = local.clone().sub(shoulder);
+    h.arm.position.copy(shoulder).addScaledVector(dir, 0.5);
+    h.arm.scale.y = Math.max(dir.length(), 0.01);
+    h.arm.quaternion.setFromUnitVectors(V(0,1,0), dir.normalize());
+  }
+}
+
+function playTag(dt, time) {
+  const me = head.clone().applyQuaternion(rig.quaternion).add(rig.position);
+  for (const n of npcs) {
+    if (n.tagged) continue;
+    const p = n.m.position;
+    const dx = p.x-me.x, dz = p.z-me.z;
+    const near = Math.hypot(dx,dz) < 4;
+    if (near) n.angle = Math.atan2(dz,dx) + Math.sin(time*0.002+p.x)*0.8;
+    const speed = near ? 1.8 : 0.6;
+    const next = p.clone().add(V(Math.cos(n.angle)*speed*dt, 0, Math.sin(n.angle)*speed*dt));
+    const probe = next.clone().setY(0.4);
+    if (collide(probe, 0.3)) n.angle += 2 + Math.random(); else p.copy(next);
+    n.m.rotation.y = Math.atan2(-Math.cos(n.angle), -Math.sin(n.angle));
+    const centre = p.clone().setY(0.5);
+    if (hands.some(h => h.source && handTarget(h).add(rig.position).distanceTo(centre) < 0.45)) {
+      n.tagged = true;
+      n.m.scale.y = 0.35;
+      hands.forEach(buzz);
+      count++;
+      sign(count === npcs.length ? 'You got them all!' : 'Tagged ' + count + ' / ' + npcs.length);
+      if (count === npcs.length) resetAt = time + 6000;
+    }
+  }
+  if (resetAt && time > resetAt) {
+    resetAt = count = 0;
+    npcs.forEach(n => { n.tagged = false; n.m.scale.y = 1; });
+    sign('Tagged 0 / ' + npcs.length);
+  }
+}
+
+/* ---------- Loop and VR button ---------- */
+let last = 0;
+renderer.setAnimationLoop((time, frame) => {
+  const dt = Math.min((time-last)/1000, 1/30) || 1/72;
+  last = time;
+  if (frame) {
+    const pose = frame.getViewerPose(renderer.xr.getReferenceSpace());
+    if (pose) {
+      head.copy(pose.transform.position);
+      const pad = hands.find(h => h.side === 1 && h.source && h.source.gamepad);
+      const x = pad ? pad.source.gamepad.axes[2] || 0 : 0;
+      if (Math.abs(x) > 0.7 && !turned) { snapTurn(-Math.sign(x)*Math.PI/6); turned = true; }
+      if (Math.abs(x) < 0.3) turned = false;
+      move(dt/2); move(dt/2);       // two steps so fast hands don't pass through things
+      drawPlayer();
+      playTag(dt, time);
+    }
+  } else {                          // flat-screen preview
+    camera.position.set(Math.sin(time*0.0001)*11, 5, Math.cos(time*0.0001)*11);
+    camera.lookAt(0,-1,0);
+    body.visible = false;
+    hands.forEach(h => h.arm.visible = h.model.visible = false);
+  }
+  renderer.render(scene, camera);
+});
+
+const go = document.getElementById('go');
+const ui = document.getElementById('ui');
+function noVR() { go.textContent = 'Open this on your headset to play'; }
+if (navigator.xr) {
+  navigator.xr.isSessionSupported('immersive-vr').then(ok => {
+    if (!ok) return noVR();
+    go.disabled = false;
+    go.textContent = 'Enter VR';
+    go.onclick = async () => {
+      const session = await navigator.xr.requestSession('immersive-vr');
+      camera.position.set(0,0,0);
+      camera.quaternion.identity();
+      body.visible = true;
+      ui.hidden = true;
+      session.addEventListener('end', () => { ui.hidden = false; });
+      renderer.xr.setSession(session);
+    };
+  }).catch(noVR);
+} else noVR();
+</script>
+</body>
+</html>
