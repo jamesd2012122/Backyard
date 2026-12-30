@@ -474,12 +474,14 @@ function key(name, x,y, w, action) {
   scene.add(m);
   return { m, name, action };
 }
-let mode = 'ROOM', myName = 'CRITTER', colour = '555';
+const randomName = () => 'CRITTER' + Math.floor(1000 + Math.random()*9000);
+let mode = 'ROOM', myName = '', draft = '', colour = '555';
 try {
   const d = JSON.parse(localStorage.getItem('critters-me'));
   if (d) { myName = String(d.name || myName); colour = /^\d{3}$/.test(d.colour) ? d.colour : colour; }
 } catch (e) {}
 const saveMe = () => { try { localStorage.setItem('critters-me', JSON.stringify({ name:myName, colour })); } catch (e) {} };
+if (!myName || myName === 'CRITTER') { myName = randomName(); saveMe(); }
 const FUR = [0x7d848e, 0x8b929c];
 function dye(obj, digits) {            // colour code: red, green, blue, each 0 to 9
   const c = new THREE.Color(...[...digits].map(d => d/9));
@@ -494,21 +496,21 @@ if (colour !== '555') tintMe();         // 555 keeps the original grey
 
 const keys = ['1','2','3','4','5','6','7','8','9','DEL','0','JOIN'].map((n,i) =>
   key(n, -0.38+(i%3)*0.18, 0.66-Math.floor(i/3)*0.15, 0.13, () => number(n)));
-['ROOM','NAME','COLOUR'].forEach((n,i) => keys.push(key(n, -0.41+i*0.21, 1.18, 0.19, () => { mode = n; show(); })));
+['ROOM','NAME','COLOUR'].forEach((n,i) => keys.push(key(n, -0.41+i*0.21, 1.18, 0.19, () => { mode = n; draft = myName; show(); })));
 const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'DEL'].map((n,i) =>
   key(n, -1.33+(i%6)*0.13, 0.82-Math.floor(i/6)*0.13, 0.11, () => {
-    myName = n === 'DEL' ? myName.slice(0,-1) : (myName + n).slice(0,10);
-    saveMe(); show();
+    draft = n === 'DEL' ? draft.slice(0,-1) : (draft + n).slice(0,12);
+    show();
   }));
 keys.push(...letters);
 
 let code = '', peer = null, hostLink = null, session = 0, lastSend = 0;
 const links = new Map(), others = new Map(), states = new Map();
-let status = 'Type 4-6 numbers';
+let status = 'Type 4-6 numbers', note = '';
 function show(text) {
   if (text) status = text;
   letters.forEach(k => k.m.visible = mode === 'NAME');
-  screen.draw(mode === 'NAME' ? ['NAME: ' + myName, 'Use the letters on the left']
+  screen.draw(mode === 'NAME' ? ['NAME: ' + draft, note || 'Press JOIN to save']
     : mode === 'COLOUR' ? ['COLOUR: ' + colour, 'Type 3 numbers: red green blue']
     : ['CODE: ' + (code || '----'), status], 36);
 }
@@ -519,7 +521,17 @@ function number(n) {
     if (colour.length === 3) { tintMe(); saveMe(); }
     return show();
   }
-  if (mode === 'NAME') return;
+  if (mode === 'NAME') {
+    if (n === 'JOIN') {
+      if (!draft) note = 'Type a name first';
+      else if ([...states.values()].some(o => o.n === draft)) note = 'That name is taken';
+      else { myName = draft; saveMe(); note = 'Saved!'; }
+    } else {
+      note = '';
+      draft = n === 'DEL' ? draft.slice(0,-1) : (draft + n).slice(0,12);
+    }
+    return show();
+  }
   if (n === 'JOIN') return join();
   leave();
   code = n === 'DEL' ? code.slice(0,-1) : (code + n).slice(0,6);
@@ -567,6 +579,9 @@ function join() {
         if (mine !== session || !msg || !Array.isArray(msg.all)) return;
         states.clear();
         it = msg.it;
+        if (Array.isArray(msg.clash) && msg.clash.some(([id,n]) => id === guest.id && n === myName)) {
+          myName = draft = randomName(); saveMe(); note = 'Name taken, so you got a new one'; show('Your name is now ' + myName);
+        }
         msg.all.forEach(([id,s]) => { if (id !== guest.id && valid(s)) states.set(id, s); });
       });
       link.on('close', () => { if (mine === session) { leave(); show('Host left. Press JOIN'); } });
@@ -605,6 +620,14 @@ function avatar() {
   scene.add(g);
   return a;
 }
+const claims = new Map();       // name -> the player who had it first
+function clashes(all) {
+  claims.forEach((id,n) => { if (!all.some(([i,s]) => i === id && s.n === n)) claims.delete(n); });
+  return all.filter(([id,s]) => {
+    if (!claims.has(s.n)) claims.set(s.n, id);
+    return claims.get(s.n) !== id;
+  }).map(([id,s]) => [id, s.n]);
+}
 function network(time) {
   others.forEach((a,id) => { if (!states.has(id)) { scene.remove(a.g); others.delete(id); } });
   states.forEach((s,id) => {
@@ -612,12 +635,16 @@ function network(time) {
     const a = others.get(id);
     a.head.position.fromArray(s.p);
     a.head.quaternion.fromArray(s.q);
-    const look = String(s.n).replace(/[^A-Z]/g,'').slice(0,10) + '|' + (/^\d{3}$/.test(s.c) ? s.c : '555');
+    const look = String(s.n).replace(/[^A-Z0-9]/g,'').slice(0,12) + '|' + (/^\d{3}$/.test(s.c) ? s.c : '555');
     if (a.look !== look) {
       a.look = look;
       const [who, fur] = look.split('|');
       a.tag.draw([who], 40);
       if (fur !== '555' || a.tinted) { [a.head, a.body].forEach(o => dye(o, fur)); a.tinted = true; }
+    }
+    if (!!s.o !== !!a.badge) {
+      if (s.o) a.body.add(a.badge = makeBadge());
+      else { a.body.remove(a.badge); a.badge = null; }
     }
     a.tag.sprite.position.fromArray(s.p).y += 0.5;
     const style = Number.isInteger(s.h) && s.h >= 0 && s.h < 8 ? s.h : -1;
@@ -643,13 +670,14 @@ function network(time) {
   const me = {
     p: head.clone().applyQuaternion(rig.quaternion).add(rig.position).toArray(),
     q: rig.quaternion.clone().multiply(face.quaternion).toArray(),
-    l: hand(-1), r: hand(1), h: worn, n: myName, c: colour
+    l: hand(-1), r: hand(1), h: worn, n: myName, c: colour, o: og.on
   };
   if (hostLink) hostLink.send(me);
   else {
     const all = [['host',me], ...states];
     referee(all, time);
-    links.forEach(l => { if (l.open) l.send({ all, it }); });
+    const clash = clashes(all);
+    links.forEach(l => { if (l.open) l.send({ all, it, clash }); });
   }
   showTag();
 }
@@ -889,14 +917,45 @@ function shop(time) {
 block(28,-0.5,14.25, 12,1,12, 0x3f8f45);
 block(34,2.5,14.25, 0.5,5,12, 0x2b6cb0);
 block(28,2.5,20.25, 12.5,5,0.5, 0x2b6cb0);
-sign(21.45,5.7,14, 4,1, ['BOUNCE PARK'], 60);
-for (const [x,z] of [[25,11],[31,12],[27,17]]) {
-  shrooms.push([x,z]);
-  mesh(new THREE.CylinderGeometry(0.3,0.4,0.5,10), 0xf1e6d0, scene, x,0.25,z);
-  mesh(new THREE.SphereGeometry(0.9,16,8,0,6.29,0,1.57), 0xe23b4e, scene, x,0.4,z).scale.y = 0.45;
+sign(21.45,5.7,14, 4,1, ['BUNDLES'], 72);
+mesh(new THREE.BoxGeometry(5,0.03,5), 0xd9a441, scene, 27.5,0.02,14);
+for (const x of [25,31]) for (const z of [11,17]) glowBall(0.22, 0xffe9a8, x,4.6,z);
+function makeBadge() {
+  const g = new THREE.Group(), l = label(128,128);
+  l.draw(['OG'], 64);
+  mesh(new THREE.CylinderGeometry(0.065,0.065,0.012,24), 0xffd23f, g).rotation.x = 1.57;
+  const face = new THREE.Mesh(new THREE.CircleGeometry(0.052,24), l.mat);
+  face.position.z = -0.008; face.rotation.y = Math.PI;
+  g.add(face);
+  g.position.set(-0.07,0.04,-0.22);
+  return g;
 }
-[[25,2,14,0xffd23f],[29,3,15,0xe23b4e],[32,4,17,0xffd23f],[32,1.2,10,0xe23b4e]].forEach(([x,y,z,c]) => block(x,y,z, 1.8,0.3,1.8, c));
-for (const x of [24,28,32]) block(x,1.5,19, 0.5,3,0.5, 0x7a4f2e);
+let og = { have:false, on:false };
+try { const d = JSON.parse(localStorage.getItem('critters-og')); if (d) og = { have:!!d.have, on:!!d.on }; } catch (e) {}
+const myBadge = makeBadge();
+body.add(myBadge);
+block(28,0.45,14, 0.9,0.9,0.9, 0x80522f);
+const bigBadge = makeBadge();
+bigBadge.scale.setScalar(3.5);
+bigBadge.position.set(28,1.25,14);
+scene.add(bigBadge);
+const ogTag = sign(27.5,0.55,14, 0.8,0.45, ['OG badge'], 70);
+function ogLabel() {
+  myBadge.visible = og.on;
+  ogTag.draw(['OG badge', og.on ? 'Wearing' : og.have ? 'Touch to wear' : 'FREE'], 70);
+}
+ogLabel();
+let onBadge = false;
+function bundle(time) {
+  bigBadge.rotation.y = Math.PI/2 + Math.sin(time*0.001)*0.6;
+  const hand = hands.find(h => h.source && handTarget(h).add(rig.position).distanceTo(bigBadge.position) < 0.45);
+  if (hand && !onBadge) {
+    og = { have:true, on:!og.on };
+    try { localStorage.setItem('critters-og', JSON.stringify(og)); } catch (e) {}
+    buzz(hand); ogLabel();
+  }
+  onBadge = !!hand;
+}
 
 /* ---------- Loop and VR button ---------- */
 let last = 0;
@@ -921,6 +980,7 @@ renderer.setAnimationLoop((time, frame) => {
       bounce(time);
       hunt(time);
       shop(time);
+      bundle(time);
     }
   } else {                          // flat-screen preview
     camera.position.set(Math.sin(time*0.0001)*18, 10, Math.cos(time*0.0001)*18);
