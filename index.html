@@ -162,7 +162,9 @@ function tree(x,z) {
   for (const [a,b,c,r] of [[0,5.7,0,1.35],[1,5.4,0.5,0.9],[-1,5.5,0.4,0.95],[0.3,5.4,-1.1,0.9],[-0.4,6.3,-0.2,0.8]])
     lumpy(r, b > 6 ? 0x46994a : 0x2f7d3a, g, a,b,c);
 }
-[[-7,-7],[8,-5],[-9,6],[16,15],[-17,-15],[17,-14]].forEach(([x,z]) => tree(x,z));
+[[-7,-7],[8,-5],[-9,6],[16,15],[-17,-15],[17,-14],
+  [-19,-19],[-11,-18],[-1,-19.5],[7,-19],[19,-19],[13,-17],[-12,-12],
+  [-19,-5],[-19,7],[-19,17],[-13,18],[7,19],[13,19],[19,8]].forEach(([x,z]) => tree(x,z));
 
 block(7,1.2,8, 4,2.4,3, 0xc8452f);                          // shed
 block(7,2.55,8, 4.6,0.3,3.6, 0x39404d);
@@ -247,7 +249,7 @@ function curlPaw(paw, amounts) {      // 0 = open, 1 = curled
 }
 function paw(parent) {                         // built as a left paw, mirrored for the right
   const g = new THREE.Group();
-  const SKIN = 0x34373f, PAD = 0xe0919f, CLAW = 0xf3ead6;
+  const SKIN = 0x1c1a1a, PAD = 0x2a2626, CLAW = 0x1c1a1a;
   oval(0.068, SKIN, g, 0,0,0.005, 1.1,0.6,1.1);                         // palm
   oval(0.036, PAD, g, 0,-0.036,0.012, 1.2,0.4,1);                       // palm pad
   const finger = (base, knuckle, tip, r) => {   // two joints, so it can curl
@@ -267,12 +269,7 @@ function paw(parent) {                         // built as a left paw, mirrored 
     finger(V(-0.032,0,-0.045), V(-0.04,0.012,-0.092), V(-0.045,-0.006,-0.132), 0.023),
     finger(V(0.055,-0.005,0.025), V(0.095,-0.008,-0.005), V(0.112,-0.022,-0.04), 0.023)
   ];
-  limb(g, 0x7d848e, V(0,0,0.11), V(0,0,0.055), 0.058, 0.046);           // furry wrist
-  for (let k=0;k<6;k++) {                                               // fur tufts
-    const a = k*1.047;
-    const tuft = mesh(new THREE.ConeGeometry(0.018,0.05,6), 0x7d848e, g, Math.cos(a)*0.048, Math.sin(a)*0.038, 0.075);
-    tuft.rotation.x = -1.57;
-  }
+  limb(g, SKIN, V(0,0,0.07), V(0,0,0.02), 0.03, 0.042);
   parent.add(g);
   return g;
 }
@@ -281,17 +278,39 @@ const rig = new THREE.Group();
 rig.position.set(0,1,0);
 rig.add(camera);
 scene.add(rig);
-function makeBody() {
+function makeBody() {             // long tapered body with a curled, striped tail
   const g = new THREE.Group();
-  oval(0.2, 0x7d848e, g, 0,0,0, 1,1.3,0.95);
-  oval(0.15, 0xe4e5ea, g, 0,-0.03,-0.085, 0.95,1.3,0.8);                     // belly
-  for (const [x,y,r] of [[-0.05,0.15,0.055],[0.05,0.15,0.055],[0,0.11,0.06]]) ball(r, 0xf4f4f6, g, x,y,-0.14); // chest tuft
-  mesh(new THREE.TorusGeometry(0.125,0.028,8,20), 0xd9433f, g, 0,0.2,0).rotation.x = 1.57;   // scarf
-  mesh(new THREE.BoxGeometry(0.06,0.14,0.025), 0xd9433f, g, 0.07,0.11,-0.19).rotation.z = 0.25;
-  for (let i=0;i<8;i++)                                                      // bushy ringed tail
-    ball(0.095-Math.abs(i-3)*0.01, i%2 ? 0x2b2e35 : 0x8b929c, g, 0,-0.17+i*i*0.006,0.2+i*0.062);
+  const shape = [[0.001,-0.25],[0.085,-0.22],[0.15,-0.11],[0.132,0.05],[0.095,0.2],[0.078,0.28]];
+  mesh(new THREE.LatheGeometry(shape.map(([r,y]) => new THREE.Vector2(r,y)), 16), 0x756b64, g);
+  oval(0.1, 0xdcc9a3, g, 0,-0.05,-0.105, 0.72,1.65,0.5);                     // cream belly
+  const curve = new THREE.CatmullRomCurve3([V(0,-0.17,0.07), V(0,-0.25,0.21), V(0,-0.25,0.36), V(0,-0.16,0.47), V(0,-0.02,0.5)]);
+  const thick = [0.062,0.064,0.066,0.066,0.064,0.06,0.052,0.042,0.03,0.014];
+  for (let i=0;i<9;i++)
+    limb(g, i%2 ? 0x1c1a1a : 0x756b64, curve.getPoint(i/9), curve.getPoint((i+1)/9), thick[i], thick[i+1]);
   return g;
 }
+function makeArm(parent) {          // grey upper arm and elbow, black lower forearm
+  const a = new THREE.Group();
+  a.userData = {};
+  const piece = (color, r1, r2) => mesh(new THREE.CylinderGeometry(r2,r1,1,10), color, a);
+  a.parts = [piece(0x756b64,0.05,0.04), piece(0x756b64,0.04,0.033), piece(0x1c1a1a,0.033,0.028)];
+  a.elbow = ball(0.04, 0x756b64, a);
+  parent.add(a);
+  return a;
+}
+function poseArm(a, shoulder, hand, side, yaw) {
+  const elbow = shoulder.clone().lerp(hand, 0.48)
+    .add(V(side*0.11, 0, 0.03).applyAxisAngle(UP, yaw));
+  const wrist = elbow.clone().lerp(hand, 0.45);
+  [[shoulder,elbow],[elbow,wrist],[wrist,hand]].forEach(([from,to],i) => {
+    const m = a.parts[i], dir = to.clone().sub(from);
+    m.position.copy(from).addScaledVector(dir, 0.5);
+    m.scale.y = Math.max(dir.length(), 0.001);
+    m.quaternion.setFromUnitVectors(V(0,1,0), dir.normalize());
+  });
+  a.elbow.position.copy(elbow);
+}
+const shoulderOf = (headPos, side, yaw) => V(side*0.085, -0.25, 0).applyAxisAngle(UP, yaw).add(headPos);
 const body = makeBody();
 rig.add(body);
 const UP = V(0,1,0);
@@ -303,18 +322,17 @@ function yawOf(q) {      // which way the head faces, still steady when looking 
 
 /* head is only drawn in the mirror, so it never blocks your view */
 const face = new THREE.Group();
-oval(0.17, 0x8b929c, face, 0,0,0, 1.12,0.95,1);
-oval(0.075, 0xe4e5ea, face, 0,-0.055,-0.15, 1.1,0.75,1.1);                   // muzzle
-oval(0.028, 0x111111, face, 0,-0.03,-0.232, 1.2,0.85,1);                     // nose
+oval(0.165, 0x756b64, face, 0,0,0, 1.1,0.97,1);
+oval(0.08, 0xdcc9a3, face, 0,-0.062,-0.148, 1.15,0.75,1.15);                 // muzzle
+oval(0.032, 0x111111, face, 0,-0.048,-0.238, 1.1,0.95,1);                    // nose
 for (const s of [-1,1]) {
-  oval(0.07, 0x2b2e35, face, s*0.08,0.025,-0.13, 1.25,0.8,0.65).rotation.z = -s*0.35; // mask
-  oval(0.055, 0xe4e5ea, face, s*0.07,0.085,-0.135, 1.3,0.5,0.7);             // brow
-  ball(0.033, 0xffffff, face, s*0.068,0.028,-0.172);
-  ball(0.02, 0x20130c, face, s*0.066,0.028,-0.198);
-  ball(0.006, 0xffffff, face, s*0.072,0.038,-0.216);                         // eye glint
-  mesh(new THREE.ConeGeometry(0.075,0.13,10), 0x55595f, face, s*0.12,0.175,0).rotation.z = -s*0.25;
-  mesh(new THREE.ConeGeometry(0.042,0.085,10), 0xd98c99, face, s*0.12,0.165,-0.035).rotation.z = -s*0.25;
-  mesh(new THREE.ConeGeometry(0.06,0.14,6), 0xe4e5ea, face, s*0.19,-0.06,-0.05).rotation.z = s*2.1;  // cheek fur
+  oval(0.07, 0x1c1a1a, face, s*0.085,0.01,-0.125, 1.25,0.85,0.65);           // mask
+  ball(0.038, 0xf2f2f2, face, s*0.06,0.015,-0.165);
+  oval(0.022, 0x14100d, face, s*0.058,0.013,-0.2, 0.9,1.15,0.6);
+  ball(0.006, 0xffffff, face, s*0.065,0.027,-0.215);
+  oval(0.03, 0xdcc9a3, face, s*0.07,0.08,-0.15, 1.9,0.55,0.8).rotation.z = -s*0.1;  // brow
+  oval(0.075, 0x756b64, face, s*0.135,0.15,0, 1,1.15,0.45);                  // round ear
+  oval(0.048, 0xc4686a, face, s*0.135,0.15,-0.028, 1,1.2,0.35);
 }
 face.visible = false;
 rig.add(face);
@@ -337,7 +355,7 @@ mirror.onBeforeRender = (...args) => {
 const hands = [0,1].map(i => {
   const grip = renderer.xr.getControllerGrip(i);
   rig.add(grip);
-  const arm = mesh(new THREE.CylinderGeometry(0.05,0.065,1,8), 0x7d848e, rig);
+  const arm = makeArm(rig);
   const h = { grip, arm, model:paw(rig), anchor:null, last:null, normal:V(), side:i ? 1 : -1, source:null };
   grip.addEventListener('connected', e => {
     h.source = e.data;
@@ -484,15 +502,10 @@ function drawPlayer() {
     h.curl = h.curl || [0,0,0];
     want.forEach((v,k) => h.curl[k] += (v - h.curl[k])*0.35);
     curlPaw(h.model, h.curl);
-    const shoulder = V(h.side*0.18, -0.28, 0).applyAxisAngle(UP, yaw).add(head);
-    const dir = local.clone().sub(shoulder);
-    h.arm.position.copy(shoulder).addScaledVector(dir, 0.5);
-    h.arm.scale.y = Math.max(dir.length(), 0.01);
-    h.arm.quaternion.setFromUnitVectors(V(0,1,0), dir.normalize());
+    poseArm(h.arm, shoulderOf(head, h.side, yaw), local, h.side, yaw);
   }
 }
 
-/* ---------- Multiplayer computer ---------- */
 function label(w,h) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   const tex = new THREE.CanvasTexture(c);
@@ -526,7 +539,7 @@ try {
 } catch (e) {}
 const saveMe = () => { try { localStorage.setItem('critters-me', JSON.stringify({ name:myName, colour })); } catch (e) {} };
 if (!myName || myName === 'CRITTER') { myName = randomName(); saveMe(); }
-const FUR = [0x7d848e, 0x8b929c];
+const FUR = [0x756b64];
 function dye(obj, digits) {            // colour code: red, green, blue, each 0 to 9
   const c = new THREE.Color(...[...digits].map(d => d/9));
   obj.traverse(o => {
@@ -660,7 +673,7 @@ function avatar() {
   head.traverse(o => { if (o.material) o.material = o.material.clone(); });
   const body = makeBody();
   g.add(head, body);
-  const a = { g, head, body, l:paw(g), r:paw(g) };
+  const a = { g, head, body, l:paw(g), r:paw(g), armL:makeArm(g), armR:makeArm(g) };
   const tag = label(256,64);
   tag.sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map:tag.mat.map }));
   tag.sprite.scale.set(0.6,0.15,1);
@@ -689,11 +702,16 @@ function network(time) {
       a.look = look;
       const [who, fur] = look.split('|');
       a.tag.draw([who], 40);
-      if (fur !== '555' || a.tinted) { [a.head, a.body, a.l, a.r].forEach(o => dye(o, fur)); a.tinted = true; }
+      if (fur !== '555' || a.tinted) { [a.head, a.body, a.l, a.r, a.armL, a.armR].forEach(o => dye(o, fur)); a.tinted = true; }
     }
     if (!!s.o !== !!a.badge) {
       if (s.o) a.body.add(a.badge = makeBadge());
       else { a.body.remove(a.badge); a.badge = null; }
+    }
+    const facing = yawOf(a.head.quaternion);
+    for (const [k,arm,side] of [['l',a.armL,-1],['r',a.armR,1]]) {
+      arm.visible = !!s[k];
+      if (s[k]) poseArm(arm, shoulderOf(a.head.position, side, facing), a[k].position, side, facing);
     }
     a.tag.sprite.position.fromArray(s.p).y += 0.5;
     const style = Number.isInteger(s.h) && s.h >= 0 && s.h < 8 ? s.h : -1;
@@ -1101,7 +1119,7 @@ function makeBadge() {
   const face = new THREE.Mesh(new THREE.CircleGeometry(0.052,24), l.mat);
   face.position.z = -0.008; face.rotation.y = Math.PI;
   g.add(face);
-  g.position.set(-0.07,0.04,-0.22);
+  g.position.set(-0.05,0.09,-0.155);
   return g;
 }
 let og = { have:false, on:false };
