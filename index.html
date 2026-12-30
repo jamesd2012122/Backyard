@@ -131,9 +131,21 @@ const rig = new THREE.Group();
 rig.position.set(0,1,0);
 rig.add(camera);
 scene.add(rig);
-const body = new THREE.Group();
-ball(0.2, 0x7d848e, body).scale.y = 1.3;
+function makeBody() {
+  const g = new THREE.Group();
+  ball(0.2, 0x7d848e, g).scale.y = 1.3;
+  ball(0.14, 0xd9dbe0, g, 0,-0.02,-0.09);                                   // belly (front)
+  for (let i=0;i<4;i++) ball(0.09-i*0.01, i%2 ? 0x22252b : 0x8b929c, g, 0,-0.15+i*0.05,0.22+i*0.09); // tail
+  return g;
+}
+const body = makeBody();
 rig.add(body);
+const UP = V(0,1,0);
+function yawOf(q) {      // which way the head faces, still steady when looking down
+  const f = V(0,0,-1).applyQuaternion(q), u = V(0,1,0).applyQuaternion(q);
+  f.addScaledVector(u, -f.y);
+  return Math.atan2(-f.x, -f.z);
+}
 
 /* head is only drawn in the mirror, so it never blocks your view */
 const face = new THREE.Group();
@@ -290,7 +302,9 @@ function move(dt) {
 }
 
 function drawPlayer() {
-  body.position.set(head.x, head.y-0.42, head.z+0.02);
+  const yaw = yawOf(face.quaternion);
+  body.position.set(head.x, head.y-0.42, head.z);
+  body.rotation.y = yaw;
   for (const h of hands) {
     h.arm.visible = h.model.visible = !!h.source;
     if (!h.source) continue;
@@ -299,7 +313,7 @@ function drawPlayer() {
     const local = rig.worldToLocal(world);
     h.model.position.copy(local);
     h.model.quaternion.copy(h.grip.quaternion);
-    const shoulder = V(head.x + h.side*0.18, head.y-0.28, head.z);
+    const shoulder = V(h.side*0.18, -0.28, 0).applyAxisAngle(UP, yaw).add(head);
     const dir = local.clone().sub(shoulder);
     h.arm.position.copy(shoulder).addScaledVector(dir, 0.5);
     h.arm.scale.y = Math.max(dir.length(), 0.01);
@@ -405,7 +419,7 @@ function pressKeys() {
 function avatar() {
   const g = new THREE.Group();
   const head = face.clone(); head.visible = true;
-  const body = new THREE.Group(); ball(0.2, 0x7d848e, body).scale.y = 1.3;
+  const body = makeBody();
   g.add(head, body);
   const a = { g, head, body, l:paw(g), r:paw(g) };
   scene.add(g);
@@ -419,6 +433,7 @@ function network(time) {
     a.head.position.fromArray(s.p);
     a.head.quaternion.fromArray(s.q);
     a.body.position.fromArray(s.p).y -= 0.42;
+    a.body.rotation.y = yawOf(a.head.quaternion);
     for (const k of ['l','r']) {
       a[k].visible = !!s[k];
       if (s[k]) a[k].position.fromArray(s[k]);
@@ -453,9 +468,9 @@ renderer.setAnimationLoop((time, frame) => {
       if (Math.abs(x) > 0.7 && !turned) { snapTurn(-Math.sign(x)*Math.PI/6); turned = true; }
       if (Math.abs(x) < 0.3) turned = false;
       move(dt/2); move(dt/2);       // two steps so fast hands don't pass through things
-      drawPlayer();
       face.position.copy(head);
       face.quaternion.copy(pose.transform.orientation);
+      drawPlayer();
       pressKeys();
       network(time);
     }
