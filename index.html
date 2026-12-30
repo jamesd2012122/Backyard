@@ -328,6 +328,7 @@ mirror.position.set(-1.8,1.1,-4.04);
 scene.add(mirror);
 const reflect = mirror.onBeforeRender;
 mirror.onBeforeRender = (...args) => {
+  if (rig.position.distanceTo(mirror.position) > 6) return;   // saves a lot of work
   face.visible = body.visible;
   reflect(...args);
   face.visible = false;
@@ -617,6 +618,9 @@ function join() {
     guest.on('open', () => {
       if (mine !== session) return;
       const link = guest.connect(room);
+      setTimeout(() => {
+        if (mine === session && !hostLink) { leave(); show('No answer. Try a new code'); }
+      }, 12000);
       link.on('open', () => { hostLink = link; show('Joined!'); });
       link.on('data', msg => {
         if (mine !== session || !msg || !Array.isArray(msg.all)) return;
@@ -1086,7 +1090,16 @@ function bundle(time) {
 
 /* ---------- Loop and VR button ---------- */
 let last = 0;
-renderer.setAnimationLoop((time, frame) => {
+let lastError = '';
+function report(e) {
+  const text = String(e && e.message || e).slice(0,60);
+  if (text === lastError) return;
+  lastError = text;
+  console.error(e);
+  mode = 'ROOM';
+  show('Error: ' + text);
+}
+function tick(time, frame) {
   const dt = Math.min((time-last)/1000, 1/30) || 1/72;
   last = time;
   if (frame) {
@@ -1119,6 +1132,10 @@ renderer.setAnimationLoop((time, frame) => {
     hands.forEach(h => h.arm.visible = h.model.visible = false);
   }
   renderer.render(scene, camera);
+}
+renderer.setAnimationLoop((time, frame) => {
+  try { tick(time, frame); }
+  catch (e) { report(e); renderer.render(scene, camera); }
 });
 
 const go = document.getElementById('go');
