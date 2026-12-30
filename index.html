@@ -231,15 +231,34 @@ function oval(r, color, parent, x,y,z, sx,sy,sz) {
   m.scale.set(sx,sy,sz);
   return m;
 }
-function paw(parent) {
+function limb(parent, color, a, b, r1, r2) {    // tapered segment with a rounded joint
+  const dir = b.clone().sub(a);
+  const m = mesh(new THREE.CylinderGeometry(r2, r1, dir.length(), 10), color, parent);
+  m.position.copy(a).addScaledVector(dir, 0.5);
+  m.quaternion.setFromUnitVectors(V(0,1,0), dir.normalize());
+  ball(r2, color, parent, b.x,b.y,b.z);
+}
+function paw(parent) {                         // built as a left paw, mirrored for the right
   const g = new THREE.Group();
-  oval(0.08, 0x2b2e35, g, 0,0,0, 1,0.8,1.1);                 // palm
-  oval(0.042, 0xd98c99, g, 0,-0.055,-0.01, 1,0.45,1);        // pink pad
-  for (const x of [-0.055,-0.018,0.018,0.055]) {
-    oval(0.024, 0x2b2e35, g, x,0,-0.095, 1,1,1.7);           // finger
-    mesh(new THREE.ConeGeometry(0.009,0.035,6), 0xf0e6d2, g, x,0,-0.145).rotation.x = -1.57;
+  const SKIN = 0x34373f, PAD = 0xe0919f, CLAW = 0xf3ead6;
+  oval(0.068, SKIN, g, 0,0,0.005, 1.1,0.6,1.1);                         // palm
+  oval(0.036, PAD, g, 0,-0.036,0.012, 1.2,0.4,1);                       // palm pad
+  const finger = (base, knuckle, tip, r) => {
+    limb(g, SKIN, base, knuckle, r*1.15, r);
+    limb(g, SKIN, knuckle, tip, r, r*0.82);
+    oval(r*0.8, PAD, g, tip.x, tip.y-r*0.55, tip.z, 1,0.5,1.2);         // toe bean
+    const claw = mesh(new THREE.ConeGeometry(r*0.4, 0.032, 8), CLAW, g, tip.x, tip.y-0.004, tip.z-0.024);
+    claw.rotation.x = -1.9;                                             // points forward, curving down
+  };
+  for (const [x,len] of [[-0.052,0.85],[-0.018,1],[0.018,1.05],[0.05,0.9]])
+    finger(V(x,0,-0.045), V(x*1.2,0.012,-0.045-0.045*len), V(x*1.35,-0.006,-0.045-0.085*len), 0.018);
+  finger(V(0.055,-0.005,0.025), V(0.095,-0.008,-0.005), V(0.112,-0.022,-0.04), 0.021);   // thumb
+  limb(g, 0x7d848e, V(0,0,0.11), V(0,0,0.055), 0.058, 0.046);           // furry wrist
+  for (let k=0;k<6;k++) {                                               // fur tufts
+    const a = k*1.047;
+    const tuft = mesh(new THREE.ConeGeometry(0.018,0.05,6), 0x7d848e, g, Math.cos(a)*0.048, Math.sin(a)*0.038, 0.075);
+    tuft.rotation.x = -1.57;
   }
-  mesh(new THREE.TorusGeometry(0.058,0.022,6,14), 0xe4e5ea, g, 0,0,0.075);   // fur cuff
   parent.add(g);
   return g;
 }
@@ -440,6 +459,7 @@ function drawPlayer() {
     const local = rig.worldToLocal(world);
     h.model.position.copy(local);
     h.model.quaternion.copy(h.grip.quaternion);
+    h.model.scale.x = -h.side;
     const shoulder = V(h.side*0.18, -0.28, 0).applyAxisAngle(UP, yaw).add(head);
     const dir = local.clone().sub(shoulder);
     h.arm.position.copy(shoulder).addScaledVector(dir, 0.5);
@@ -491,7 +511,7 @@ function dye(obj, digits) {            // colour code: red, green, blue, each 0 
     if (o.userData.fur) o.material.color.copy(c);
   });
 }
-const tintMe = () => [face, body, ...hands.map(h => h.arm)].forEach(o => dye(o, colour));
+const tintMe = () => [face, body, ...hands.map(h => h.arm), ...hands.map(h => h.model)].forEach(o => dye(o, colour));
 if (colour !== '555') tintMe();         // 555 keeps the original grey
 
 const keys = ['1','2','3','4','5','6','7','8','9','DEL','0','JOIN'].map((n,i) =>
@@ -640,7 +660,7 @@ function network(time) {
       a.look = look;
       const [who, fur] = look.split('|');
       a.tag.draw([who], 40);
-      if (fur !== '555' || a.tinted) { [a.head, a.body].forEach(o => dye(o, fur)); a.tinted = true; }
+      if (fur !== '555' || a.tinted) { [a.head, a.body, a.l, a.r].forEach(o => dye(o, fur)); a.tinted = true; }
     }
     if (!!s.o !== !!a.badge) {
       if (s.o) a.body.add(a.badge = makeBadge());
@@ -658,6 +678,8 @@ function network(time) {
     for (const k of ['l','r']) {
       a[k].visible = !!s[k];
       if (s[k]) a[k].position.fromArray(s[k]);
+      if (nums(s[k+'q'],4)) a[k].quaternion.fromArray(s[k+'q']);
+      a[k].scale.x = k === 'l' ? 1 : -1;
     }
   });
   if (it !== null && !hostLink && !links.size) { it = null; showTag(); }   // alone again
@@ -667,10 +689,15 @@ function network(time) {
     const h = hands.find(h => h.source && h.side === side);
     return h ? (h.anchor || handTarget(h).add(rig.position)).toArray() : null;
   };
+  const turn = side => {
+    const h = hands.find(h => h.source && h.side === side);
+    return h ? rig.quaternion.clone().multiply(h.grip.quaternion).toArray() : null;
+  };
   const me = {
     p: head.clone().applyQuaternion(rig.quaternion).add(rig.position).toArray(),
     q: rig.quaternion.clone().multiply(face.quaternion).toArray(),
-    l: hand(-1), r: hand(1), h: worn, n: myName, c: colour, o: og.on
+    l: hand(-1), r: hand(1), h: worn, n: myName, c: colour, o: og.on,
+    lq: turn(-1), rq: turn(1)
   };
   if (hostLink) hostLink.send(me);
   else {
