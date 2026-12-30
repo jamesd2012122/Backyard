@@ -18,12 +18,13 @@
   <button id="go" disabled>Checking for VR…</button>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/objects/Reflector.js"></script>
 <script>
 const V = (x=0,y=0,z=0) => new THREE.Vector3(x,y,z);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x8fd0f5);
-scene.fog = new THREE.Fog(0x8fd0f5, 25, 60);
+scene.fog = new THREE.Fog(0x8fd0f5, 35, 80);
 const camera = new THREE.PerspectiveCamera(75, innerWidth/innerHeight, 0.05, 100);
 const renderer = new THREE.WebGLRenderer({ antialias:true });
 renderer.setSize(innerWidth, innerHeight);
@@ -49,30 +50,74 @@ function mesh(geo, color, parent, x=0, y=0, z=0) {
 }
 const ball = (r,c,p,x,y,z) => mesh(new THREE.SphereGeometry(r,12,10), c, p, x,y,z);
 
-/* ---------- Map: every block() is solid and climbable ---------- */
+/* ---------- Map: every block() is solid ---------- */
 const solids = [];
-function block(x,y,z, w,h,d, color) {
-  mesh(new THREE.BoxGeometry(w,h,d), color, scene, x,y,z);
-  solids.push(new THREE.Box3(V(x-w/2,y-h/2,z-d/2), V(x+w/2,y+h/2,z+d/2)));
+function block(x,y,z, w,h,d, color, slip=false) {
+  const m = mesh(new THREE.BoxGeometry(w,h,d), color, scene, x,y,z);
+  const box = new THREE.Box3(V(x-w/2,y-h/2,z-d/2), V(x+w/2,y+h/2,z+d/2));
+  box.slip = slip;
+  solids.push(box);
+  return m;
 }
-block(0,-0.5,0, 30,1,30, 0x5fa844);                       // lawn
-for (const s of [-1,1]) {                                  // fence
-  block(s*15,1.5,0, 0.5,3,30, 0xb98252);
-  block(0,1.5,s*15, 30,3,0.5, 0xc48c59);
+block(0,-0.5,0, 44,1,44, 0x5fa844);                        // lawn
+
+// tall brick walls with slippery capstones
+const bricks = document.createElement('canvas');
+bricks.width = 128; bricks.height = 64;
+const bc = bricks.getContext('2d');
+bc.fillStyle = '#d8cfc0'; bc.fillRect(0,0,128,64);          // mortar
+bc.fillStyle = '#a8452f';
+bc.fillRect(3,3,122,26); bc.fillRect(0,35,61,26); bc.fillRect(67,35,61,26);
+function wall(x,z,w,d) {
+  const t = new THREE.CanvasTexture(bricks);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(Math.max(w,d), 24);
+  block(x,6,z, w,12,d, 0xffffff).material.map = t;
+  block(x,12.25,z, w+0.3,0.5,d+0.3, 0xbfe8ff, true);         // slippery top
 }
-for (const [x,z] of [[-7,-7],[8,-5],[-9,6]]) {             // trees
+for (const s of [-1,1]) { wall(s*22,0, 1,43); wall(0,s*22, 45,1); }
+
+function tree(x,z) {
   block(x,2.5,z, 0.9,5,0.9, 0x7a4f2e);
   block(x+1.2,2.6,z, 1.6,0.3,0.7, 0x7a4f2e);
   block(x,5.6,z, 3.5,1.4,3.5, 0x2f7d3a);
 }
-block(7,1.2,8, 4,2.4,3, 0xc8452f);                         // shed
-block(7,2.55,8, 4.6,0.3,3.6, 0x39404d);                    // shed roof
-block(4.2,0.5,8, 1,1,1, 0xd9a441);                         // crate step
-block(0,0.8,-9, 5,0.3,3, 0xa86f43);                        // deck
+[[-7,-7],[8,-5],[-9,6],[16,15],[-17,-15],[17,-14]].forEach(([x,z]) => tree(x,z));
+
+block(7,1.2,8, 4,2.4,3, 0xc8452f);                          // shed
+block(7,2.55,8, 4.6,0.3,3.6, 0x39404d);
+block(4.2,0.5,8, 1,1,1, 0xd9a441);                          // crate step
+block(0,0.8,-9, 5,0.3,3, 0xa86f43);                         // deck
 for (const x of [-2.2,2.2]) block(x,0.33,-9, 0.3,0.66,2.8, 0x80522f);
-block(-2,0.7,3, 2.4,0.3,1.2, 0xe0b36a);                    // picnic table
+block(-2,0.7,3, 2.4,0.3,1.2, 0xe0b36a);                     // picnic table
 block(-2,0.3,3, 0.4,0.6,0.8, 0x80522f);
-for (let i=0;i<4;i++) block(1+i*1.4,0.3+i*0.35,-2-i*0.4, 0.8,0.6+i*0.7,0.8, 0x8d939c); // stumps
+for (let i=0;i<4;i++) block(1+i*1.4,0.3+i*0.35,-2-i*0.4, 0.8,0.6+i*0.7,0.8, 0x8d939c);
+
+// treehouse tower with climbing steps
+for (const x of [-16,-12]) for (const z of [9,13]) block(x,1.75,z, 0.4,3.5,0.4, 0x7a4f2e);
+block(-14,3.6,11, 5,0.3,5, 0xa86f43);
+block(-14,5.6,11, 5,0.3,5, 0xc8452f);
+for (const x of [-16.3,-11.7]) block(x,4.6,13.3, 0.3,1.8,0.3, 0x80522f);
+for (let i=0;i<4;i++) block(-8.5-i*0.9,0.35+i*0.4,11, 0.8,0.7+i*0.8,1.4, 0xd9a441);
+
+// tunnel
+for (const x of [11,13.4]) block(x,0.8,-11, 0.4,1.6,6, 0x8d939c);
+block(12.2,1.75,-11, 2.8,0.3,6, 0x767c85);
+
+// monkey bars
+for (const x of [-3,3]) for (const z of [13.4,14.6]) block(x,1.3,z, 0.3,2.6,0.3, 0x2b6cb0);
+for (let i=0;i<=6;i++) block(-3+i,2.6,14, 0.3,0.3,1.5, 0xffd23f);
+
+// climbing wall, hay bales and a log
+block(15,2,3, 0.6,4,6, 0x5b6f8a);
+for (let i=0;i<5;i++) block(14.55,0.7+i*0.7,1+(i%3)*1.8, 0.35,0.25,0.6, 0xffd23f);
+[[-13,-3],[-11.6,-3],[-12.3,-2]].forEach(([x,z],i) => block(x,i===2?1.35:0.45,i===2?-3:z, 1.3,0.9,1.1, 0xe3c05a));
+block(4,0.35,17, 5,0.7,0.7, 0x6d4527);
+
+// flowers and pond (decoration only)
+mesh(new THREE.CylinderGeometry(2.5,2.5,0.04,24), 0x3a8fd0, scene, 10,0.02,16);
+for (let i=0;i<60;i++) mesh(new THREE.SphereGeometry(0.08,6,4), [0xff6b9a,0xffd23f,0xffffff][i%3], scene,
+  Math.sin(i*7.3)*19, 0.08, Math.cos(i*3.1)*19);
 
 /* ---------- Player model: raccoon ---------- */
 function paw(parent) {
@@ -149,6 +194,7 @@ function collide(p, r) {
       n = V(); n[axis] = dir;
       p[axis] = (dir > 0 ? b.max[axis] : b.min[axis]) + dir*r;
     }
+    n.slip = b.slip;
     normal = n;
   }
   return normal;
@@ -189,7 +235,11 @@ function move(dt) {
     if (h.anchor) {
       const off = target.clone().sub(h.anchor);
       if (off.length() > 1) { h.anchor = h.last = null; }           // stretched too far
-      else if (off.dot(h.normal) > 0.02) h.anchor = null;           // lifted off
+      else if (off.dot(h.normal) > 0.004) h.anchor = null;          // lifted off
+      else {                                                        // ease along the surface so it never glues
+        off.addScaledVector(h.normal, -off.dot(h.normal));
+        h.anchor.addScaledVector(off, Math.min(1, dt*2.5));
+      }
     }
     if (!h.anchor) {
       // sweep from where the hand was, so fast swings can't skip through a surface
@@ -198,6 +248,7 @@ function move(dt) {
       for (let i=1; i<=steps; i++) {
         const p = from.clone().lerp(target, i/steps);
         const n = collide(p, 0.08);
+        if (n && n.slip) break;                        // no grip on wall tops
         if (n) { h.anchor = p; h.normal.copy(n); buzz(h); break; }
       }
     }
@@ -216,7 +267,10 @@ function move(dt) {
     rig.position.add(p.sub(before));
     const into = velocity.dot(n);
     if (into < 0) velocity.addScaledVector(n, -into);
-    if (n.y > 0.7 && !holding) velocity.multiplyScalar(Math.max(0, 1-8*dt));
+    if (n.slip && n.y > 0.7) {                  // slide off the wall top, back into the yard
+      if (Math.abs(p.x) > 21) velocity.x -= Math.sign(p.x)*6*dt;
+      if (Math.abs(p.z) > 21) velocity.z -= Math.sign(p.z)*6*dt;
+    } else if (n.y > 0.7 && !holding) velocity.multiplyScalar(Math.max(0, 1-5*dt));
   }
 
   if (holding) {
@@ -232,7 +286,7 @@ function move(dt) {
     history.length = 0;
   }
   wasHolding = holding > 0;
-  if (rig.position.y < -8) { rig.position.set(0,1,0); velocity.set(0,0,0); hands.forEach(h => h.anchor = h.last = null); }
+  if (rig.position.y < -8 || Math.abs(rig.position.x) > 24 || Math.abs(rig.position.z) > 24) { rig.position.set(0,1,0); velocity.set(0,0,0); hands.forEach(h => h.anchor = h.last = null); }
 }
 
 function drawPlayer() {
@@ -253,6 +307,138 @@ function drawPlayer() {
   }
 }
 
+/* ---------- Multiplayer computer ---------- */
+function label(w,h) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const tex = new THREE.CanvasTexture(c);
+  const draw = (lines, size, bg='#10243b') => {
+    const g = c.getContext('2d');
+    g.fillStyle = bg; g.fillRect(0,0,w,h);
+    g.fillStyle = '#ffd23f'; g.font = 'bold '+size+'px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    lines.forEach((t,i) => g.fillText(t, w/2, h*(i+0.5)/lines.length));
+    tex.needsUpdate = true;
+  };
+  return { draw, mat:new THREE.MeshBasicMaterial({ map:tex }) };
+}
+block(-0.2,0.55,-1.85, 0.7,1.1,0.2, 0x39404d);
+const screen = label(512,200);
+const screenMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.66,0.26), screen.mat);
+screenMesh.position.set(-0.2,0.93,-1.745);
+scene.add(screenMesh);
+const keys = ['1','2','3','4','5','6','7','8','9','DEL','0','JOIN'].map((name,i) => {
+  const l = label(128,128);
+  l.draw([name], name.length > 1 ? 40 : 72, '#2b6cb0');
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(0.13,0.12), l.mat);
+  m.position.set(-0.38+(i%3)*0.18, 0.66-Math.floor(i/3)*0.15, -1.74);
+  scene.add(m);
+  return { name, m };
+});
+
+let code = '', peer = null, hostLink = null, session = 0, lastSend = 0;
+const links = new Map(), others = new Map(), states = new Map();
+const show = status => screen.draw(['CODE: ' + (code || '----'), status], 48);
+show('Type 4-6 numbers');
+
+function leave() {
+  session++;
+  if (peer) peer.destroy();
+  peer = hostLink = null;
+  links.clear(); states.clear();
+  others.forEach(a => scene.remove(a.g));
+  others.clear();
+}
+function join() {
+  if (code.length < 4) return show('Need at least 4 numbers');
+  if (!window.Peer) return show('Multiplayer did not load');
+  leave();
+  const mine = session, room = 'backyard-critters-' + code;
+  show('Connecting...');
+  const host = new Peer(room);              // first one in hosts the room
+  peer = host;
+  host.on('open', () => { if (mine === session) show('Hosting. Friends type this code'); });
+  host.on('connection', link => {
+    if (links.size >= 7) return link.on('open', () => link.close());
+    links.set(link.peer, link);
+    link.on('data', s => { if (valid(s)) states.set(link.peer, s); });
+    link.on('close', () => { links.delete(link.peer); states.delete(link.peer); });
+  });
+  host.on('error', err => {
+    if (mine !== session) return;
+    if (err.type !== 'unavailable-id') return show('Failed. Press JOIN again');
+    host.destroy();                          // room exists, so join it
+    const guest = new Peer();
+    peer = guest;
+    guest.on('error', () => { if (mine === session) show('Failed. Press JOIN again'); });
+    guest.on('open', () => {
+      if (mine !== session) return;
+      const link = guest.connect(room);
+      link.on('open', () => { hostLink = link; show('Joined!'); });
+      link.on('data', msg => {
+        if (mine !== session || !msg || !Array.isArray(msg.all)) return;
+        states.clear();
+        msg.all.forEach(([id,s]) => { if (id !== guest.id && valid(s)) states.set(id, s); });
+      });
+      link.on('close', () => { if (mine === session) { leave(); show('Host left. Press JOIN'); } });
+    });
+  });
+}
+const nums = (a,n) => Array.isArray(a) && a.length === n && a.every(Number.isFinite);
+const valid = s => s && nums(s.p,3) && nums(s.q,4) && (!s.l || nums(s.l,3)) && (!s.r || nums(s.r,3));
+
+function pressKeys() {
+  for (const h of hands) {
+    if (!h.source) continue;
+    const p = h.anchor || handTarget(h).add(rig.position);
+    const key = keys.find(k => k.m.position.distanceTo(p) < 0.085);
+    if (key && key !== h.key) {
+      buzz(h);
+      if (key.name === 'JOIN') join();
+      else {
+        leave();
+        code = key.name === 'DEL' ? code.slice(0,-1) : (code + key.name).slice(0,6);
+        show('Press JOIN');
+      }
+    }
+    h.key = key;
+  }
+}
+function avatar() {
+  const g = new THREE.Group();
+  const head = face.clone(); head.visible = true;
+  const body = new THREE.Group(); ball(0.2, 0x7d848e, body).scale.y = 1.3;
+  g.add(head, body);
+  const a = { g, head, body, l:paw(g), r:paw(g) };
+  scene.add(g);
+  return a;
+}
+function network(time) {
+  others.forEach((a,id) => { if (!states.has(id)) { scene.remove(a.g); others.delete(id); } });
+  states.forEach((s,id) => {
+    if (!others.has(id)) others.set(id, avatar());
+    const a = others.get(id);
+    a.head.position.fromArray(s.p);
+    a.head.quaternion.fromArray(s.q);
+    a.body.position.fromArray(s.p).y -= 0.42;
+    for (const k of ['l','r']) {
+      a[k].visible = !!s[k];
+      if (s[k]) a[k].position.fromArray(s[k]);
+    }
+  });
+  if (time - lastSend < 50 || !(hostLink || links.size)) return;
+  lastSend = time;
+  const hand = side => {
+    const h = hands.find(h => h.source && h.side === side);
+    return h ? (h.anchor || handTarget(h).add(rig.position)).toArray() : null;
+  };
+  const me = {
+    p: head.clone().applyQuaternion(rig.quaternion).add(rig.position).toArray(),
+    q: rig.quaternion.clone().multiply(face.quaternion).toArray(),
+    l: hand(-1), r: hand(1)
+  };
+  if (hostLink) hostLink.send(me);
+  else links.forEach(l => { if (l.open) l.send({ all:[['host',me], ...states] }); });
+}
+
 /* ---------- Loop and VR button ---------- */
 let last = 0;
 renderer.setAnimationLoop((time, frame) => {
@@ -270,9 +456,11 @@ renderer.setAnimationLoop((time, frame) => {
       drawPlayer();
       face.position.copy(head);
       face.quaternion.copy(pose.transform.orientation);
+      pressKeys();
+      network(time);
     }
   } else {                          // flat-screen preview
-    camera.position.set(Math.sin(time*0.0001)*11, 5, Math.cos(time*0.0001)*11);
+    camera.position.set(Math.sin(time*0.0001)*18, 10, Math.cos(time*0.0001)*18);
     camera.lookAt(0,-1,0);
     body.visible = false;
     hands.forEach(h => h.arm.visible = h.model.visible = false);
