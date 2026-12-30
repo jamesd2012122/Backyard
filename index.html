@@ -566,7 +566,7 @@ function leave() {
   links.clear(); states.clear();
   others.forEach(a => scene.remove(a.g));
   others.clear();
-  it = null;
+  resetRound();
   showTag();
 }
 function join() {
@@ -599,6 +599,8 @@ function join() {
         if (mine !== session || !msg || !Array.isArray(msg.all)) return;
         states.clear();
         it = msg.it;
+        marked = new Set(Array.isArray(msg.marked) ? msg.marked : []);
+        if (NAMES.hasOwnProperty(msg.gameMode)) gameMode = msg.gameMode;
         if (Array.isArray(msg.clash) && msg.clash.some(([id,n]) => id === guest.id && n === myName)) {
           myName = draft = randomName(); saveMe(); note = 'Name taken, so you got a new one'; show('Your name is now ' + myName);
         }
@@ -682,7 +684,7 @@ function network(time) {
       a[k].scale.x = k === 'l' ? 1 : -1;
     }
   });
-  if (it !== null && !hostLink && !links.size) { it = null; showTag(); }   // alone again
+  if ((it !== null || marked.size) && !hostLink && !links.size) { resetRound(); showTag(); }   // alone again
   if (time - lastSend < 50 || !(hostLink || links.size)) return;
   lastSend = time;
   const hand = side => {
@@ -704,7 +706,7 @@ function network(time) {
     const all = [['host',me], ...states];
     referee(all, time);
     const clash = clashes(all);
-    links.forEach(l => { if (l.open) l.send({ all, it, clash }); });
+    links.forEach(l => { if (l.open) l.send({ all, it, clash, gameMode, marked:[...marked] }); });
   }
   showTag();
 }
@@ -824,22 +826,91 @@ function hunt(time) {
 }
 
 /* ---------- Tag (2 or more players; the host referees) ---------- */
-let it = null, safeUntil = 0;
-function referee(all, time) {          // all: [id, state] pairs
-  if (all.length < 2) { it = null; return; }
-  const chaser = all.find(([id]) => id === it);
-  if (!chaser) { it = all[0][0]; safeUntil = time+5000; return; }
-  if (time < safeUntil) return;
-  const paws = [chaser[1].l, chaser[1].r].filter(Boolean).map(a => V().fromArray(a));
-  const caught = all.find(([id,s]) => id !== it && paws.some(p =>
-    p.distanceTo(V().fromArray(s.p)) < 0.45 || p.distanceTo(V().fromArray(s.p).setY(s.p[1]-0.42)) < 0.45));
-  if (caught) { it = caught[0]; safeUntil = time+3000; }
+let it = null, safeUntil = 0, gameMode = 'TAG', restartAt = 0;
+let marked = new Set();                 // infected players, or frozen players
+const safe = new Map();
+const NAMES = { TAG:'Tag', INFECT:'Infection', FREEZE:'Freeze Tag', CASUAL:'Casual' };
+function resetRound() { it = null; marked = new Set(); restartAt = 0; safe.clear(); safeUntil = 0; }
+const pick = list => list[Math.floor(Math.random()*list.length)][0];
+function touching(a, b) {               // is a paw of a on the head or body of b?
+  const head = V().fromArray(b.p), chest = head.clone().setY(head.y-0.42);
+  return [a.l, a.r].filter(Boolean).some(h => {
+    const p = V().fromArray(h);
+    return p.distanceTo(head) < 0.45 || p.distanceTo(chest) < 0.45;
+  });
 }
-const glow = (g, on) => g.traverse(o => { if (o.material && o.material.emissive) o.material.emissive.setHex(on ? 0xb84000 : 0); });
-function showTag() {                   // whoever is "it" glows orange
-  others.forEach((a,id) => glow(a.g, id === it));
-  const mine = it !== null && it === (hostLink ? peer.id : 'host');
+function referee(all, time) {           // the host runs this; all: [id, state] pairs
+  if (all.length < 2 || gameMode === 'CASUAL') return resetRound();
+  const ids = new Set(all.map(([id]) => id));
+  marked.forEach(id => { if (!ids.has(id)) marked.delete(id); });
+  const inForest = all.filter(([,s]) => s.p[0] < 22);    // shop and bundles are safe
+
+  if (gameMode === 'INFECT') {
+    if (restartAt && time > restartAt) resetRound();
+    if (!marked.size) { marked.add(pick(all)); safeUntil = time+5000; return; }
+    if (time < safeUntil) return;
+    for (const [id,s] of inForest)
+      if (!marked.has(id) && all.some(([other,o]) => marked.has(other) && touching(o,s))) marked.add(id);
+    if (marked.size === all.length && !restartAt) restartAt = time+5000;
+    return;
+  }
+  let chaser = all.find(([id]) => id === it);
+  if (!chaser) { it = pick(all); marked = new Set(); safeUntil = time+5000; return; }
+  if (time < safeUntil) return;
+  if (gameMode === 'TAG') {
+    const caught = inForest.find(([id,s]) => id !== it && touching(chaser[1], s));
+    if (caught) { it = caught[0]; safeUntil = time+3000; }
+    return;
+  }
+  for (const [id,s] of inForest) {       // Freeze Tag
+    if (id === it || time < (safe.get(id) || 0)) continue;
+    if (!marked.has(id) && touching(chaser[1], s)) { marked.add(id); safe.set(id, time+1500); }
+    else if (marked.has(id) && all.some(([o,os]) => o !== it && o !== id && !marked.has(o) && touching(os,s))) {
+      marked.delete(id); safe.set(id, time+1500);
+    }
+  }
+  if (marked.size === all.length-1) { it = pick(all.filter(([id]) => id !== it)); marked = new Set(); safeUntil = time+5000; }
+}
+const myId = () => hostLink ? peer.id : 'host';
+const isFrozen = () => gameMode === 'FREEZE' && marked.has(myId());
+const glow = (g, hex) => g.traverse(o => { if (o.material && o.material.emissive) o.material.emissive.setHex(hex); });
+function colourOf(id) {                 // orange: it or infected. Blue: frozen
+  if (id === it || (gameMode === 'INFECT' && marked.has(id))) return 0xb84000;
+  return gameMode === 'FREEZE' && marked.has(id) ? 0x1060c0 : 0;
+}
+function showTag() {
+  others.forEach((a,id) => glow(a.g, colourOf(id)));
+  const mine = colourOf(myId());
   [body, ...hands.map(h => h.model)].forEach(g => glow(g, mine));
+}
+
+/* ---------- Game mode board (behind your starting spot) ---------- */
+const modeButtons = ['title', ...Object.keys(NAMES)].map((id,i) => {
+  const l = label(512,110);
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(0.75,0.16), l.mat);
+  m.position.set(0.3, 1.2-i*0.19, 2.2);
+  m.rotation.y = Math.PI;
+  scene.add(m);
+  return { id, l, m };
+});
+let boardState = '';
+function modeBoard() {
+  const host = !hostLink;
+  const state = gameMode + host;
+  if (state !== boardState) {
+    boardState = state;
+    modeButtons.forEach(b => b.l.draw(
+      [b.id === 'title' ? (host ? 'GAME MODE' : 'HOST PICKS THE MODE') : NAMES[b.id]], b.id === 'title' ? 40 : 56,
+      b.id === gameMode ? '#c2571a' : b.id === 'title' ? '#10243b' : '#2b6cb0'));
+  }
+  for (const h of hands) {
+    if (!h.source) continue;
+    const p = handTarget(h).add(rig.position);
+    const hit = modeButtons.find(b => b.id !== 'title' && Math.abs(p.x-b.m.position.x) < 0.38
+      && Math.abs(p.y-b.m.position.y) < 0.085 && Math.abs(p.z-b.m.position.z) < 0.1);
+    if (hit && hit !== h.button && host && hit.id !== gameMode) { gameMode = hit.id; resetRound(); showTag(); buzz(h); }
+    h.button = hit;
+  }
 }
 
 /* ---------- Acorn shop, through the east doorway ---------- */
@@ -997,7 +1068,8 @@ renderer.setAnimationLoop((time, frame) => {
       const x = pad ? pad.source.gamepad.axes[2] || 0 : 0;
       if (Math.abs(x) > 0.7 && !turned) { snapTurn(-Math.sign(x)*Math.PI/6); turned = true; }
       if (Math.abs(x) < 0.3) turned = false;
-      move(dt/2); move(dt/2);       // two steps so fast hands don't pass through things
+      if (isFrozen()) velocity.set(0,0,0);   // frozen players stay put
+      else { move(dt/2); move(dt/2); }       // two steps so fast hands don't pass through things
       face.position.copy(head);
       face.quaternion.copy(pose.transform.orientation);
       drawPlayer();
@@ -1008,6 +1080,7 @@ renderer.setAnimationLoop((time, frame) => {
       hunt(time);
       shop(time);
       bundle(time);
+      modeBoard();
     }
   } else {                          // flat-screen preview
     camera.position.set(Math.sin(time*0.0001)*18, 10, Math.cos(time*0.0001)*18);
