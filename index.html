@@ -14,7 +14,7 @@
 <body>
 <div id="ui">
   <h1>Backyard Bandits</h1>
-  <p>Push off the ground and walls with your hands to move. Touch all the raccoons to tag them. Right stick turns.</p>
+  <p>Push off the ground and walls with your hands to move. Right stick turns.</p>
   <button id="go" disabled>Checking for VR…</button>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -81,23 +81,6 @@ function paw(parent) {
   parent.add(g);
   return g;
 }
-function raccoon() {
-  const g = new THREE.Group();
-  ball(0.28, 0x7d848e, g, 0,0.35,0).scale.y = 1.2;
-  ball(0.2, 0xd9dbe0, g, 0,0.34,-0.13);
-  ball(0.22, 0x8b929c, g, 0,0.82,0);
-  mesh(new THREE.BoxGeometry(0.34,0.1,0.08), 0x22252b, g, 0,0.85,-0.18);
-  for (const s of [-1,1]) {
-    ball(0.035, 0xffffff, g, s*0.08,0.85,-0.225);
-    mesh(new THREE.ConeGeometry(0.08,0.14,8), 0x55595f, g, s*0.14,1.04,0);
-    ball(0.09, 0x3a3f47, g, s*0.3,0.15,-0.1);
-    ball(0.09, 0x3a3f47, g, s*0.15,0.08,0);
-  }
-  ball(0.05, 0x111111, g, 0,0.77,-0.22);
-  for (let i=0;i<5;i++) ball(0.11-i*0.008, i%2 ? 0x22252b : 0x8b929c, g, 0,0.2+i*0.07,0.3+i*0.1);
-  return g;
-}
-
 const rig = new THREE.Group();
 rig.position.set(0,1,0);
 rig.add(camera);
@@ -110,37 +93,14 @@ const hands = [0,1].map(i => {
   const grip = renderer.xr.getControllerGrip(i);
   rig.add(grip);
   const arm = mesh(new THREE.CylinderGeometry(0.05,0.065,1,8), 0x7d848e, rig);
-  const h = { grip, arm, model:paw(rig), anchor:null, normal:V(), side:i ? 1 : -1, source:null };
+  const h = { grip, arm, model:paw(rig), anchor:null, last:null, normal:V(), side:i ? 1 : -1, source:null };
   grip.addEventListener('connected', e => {
     h.source = e.data;
     h.side = e.data.handedness === 'left' ? -1 : 1;
   });
-  grip.addEventListener('disconnected', () => { h.source = null; h.anchor = null; });
+  grip.addEventListener('disconnected', () => { h.source = null; h.anchor = h.last = null; });
   return h;
 });
-
-/* ---------- Tag targets ---------- */
-const npcs = [[4,-4],[-5,2],[3,6],[-6,-10]].map(([x,z]) => {
-  const m = raccoon();
-  m.position.set(x,0,z);
-  scene.add(m);
-  return { m, angle:Math.random()*6.28, tagged:false };
-});
-const canvas = document.createElement('canvas');
-canvas.width = 512; canvas.height = 128;
-const tex = new THREE.CanvasTexture(canvas);
-function sign(text) {
-  const c = canvas.getContext('2d');
-  c.fillStyle = '#1f3a5f'; c.fillRect(0,0,512,128);
-  c.fillStyle = '#ffd23f'; c.font = 'bold 56px sans-serif'; c.textAlign = 'center';
-  c.fillText(text,256,84);
-  tex.needsUpdate = true;
-}
-const board = new THREE.Mesh(new THREE.PlaneGeometry(3,0.75), new THREE.MeshBasicMaterial({ map:tex }));
-board.position.set(0,2,-7);
-scene.add(board);
-let count = 0, resetAt = 0;
-sign('Tagged 0 / ' + npcs.length);
 
 /* ---------- Collision: push a sphere out of all solids ---------- */
 function collide(p, r) {
@@ -169,8 +129,8 @@ function collide(p, r) {
 
 /* ---------- Movement ---------- */
 const ARM = 1.4;            // arm reach multiplier
-const JUMP = 1.15;          // launch strength
-const MAX_SPEED = 7;
+const JUMP = 1.3;          // launch strength
+const MAX_SPEED = 8.5;
 const velocity = V(), history = [], head = V();
 let wasHolding = false, turned = false;
 
@@ -185,7 +145,7 @@ function snapTurn(angle) {
   const before = head.clone().applyQuaternion(rig.quaternion);
   rig.rotateY(angle);
   rig.position.add(before).sub(head.clone().applyQuaternion(rig.quaternion));
-  hands.forEach(h => h.anchor = null);
+  hands.forEach(h => h.anchor = h.last = null);
 }
 
 function move(dt) {
@@ -201,13 +161,20 @@ function move(dt) {
     const target = handTarget(h).add(rig.position);
     if (h.anchor) {
       const off = target.clone().sub(h.anchor);
-      if (off.dot(h.normal) > 0.04 || off.length() > 1) h.anchor = null;
+      if (off.length() > 1) { h.anchor = h.last = null; }           // stretched too far
+      else if (off.dot(h.normal) > 0.02) h.anchor = null;           // lifted off
     }
     if (!h.anchor) {
-      const p = target.clone();
-      const n = collide(p, 0.08);
-      if (n) { h.anchor = p; h.normal.copy(n); buzz(h); }
+      // sweep from where the hand was, so fast swings can't skip through a surface
+      const from = h.last || target;
+      const steps = Math.max(1, Math.ceil(from.distanceTo(target)/0.05));
+      for (let i=1; i<=steps; i++) {
+        const p = from.clone().lerp(target, i/steps);
+        const n = collide(p, 0.08);
+        if (n) { h.anchor = p; h.normal.copy(n); buzz(h); break; }
+      }
     }
+    h.last = (h.anchor || target).clone();
     if (h.anchor) { push.add(h.anchor).sub(target); holding++; }
   }
   if (holding) rig.position.addScaledVector(push, 1/holding);
@@ -227,16 +194,18 @@ function move(dt) {
 
   if (holding) {
     history.push(rig.position.clone().sub(start).divideScalar(dt));
-    if (history.length > 6) history.shift();
+    if (history.length > 10) history.shift();
     velocity.set(0,0,0);
   } else if (wasHolding && history.length) {
     velocity.set(0,0,0);
     history.forEach(v => velocity.add(v));
-    velocity.multiplyScalar(JUMP/history.length).clampLength(0, MAX_SPEED);
+    velocity.divideScalar(history.length);
+    if (velocity.length() > 1) velocity.multiplyScalar(JUMP);   // boost real jumps, not small shuffles
+    velocity.clampLength(0, MAX_SPEED);
     history.length = 0;
   }
   wasHolding = holding > 0;
-  if (rig.position.y < -8) { rig.position.set(0,1,0); velocity.set(0,0,0); }
+  if (rig.position.y < -8) { rig.position.set(0,1,0); velocity.set(0,0,0); hands.forEach(h => h.anchor = h.last = null); }
 }
 
 function drawPlayer() {
@@ -257,36 +226,6 @@ function drawPlayer() {
   }
 }
 
-function playTag(dt, time) {
-  const me = head.clone().applyQuaternion(rig.quaternion).add(rig.position);
-  for (const n of npcs) {
-    if (n.tagged) continue;
-    const p = n.m.position;
-    const dx = p.x-me.x, dz = p.z-me.z;
-    const near = Math.hypot(dx,dz) < 4;
-    if (near) n.angle = Math.atan2(dz,dx) + Math.sin(time*0.002+p.x)*0.8;
-    const speed = near ? 1.8 : 0.6;
-    const next = p.clone().add(V(Math.cos(n.angle)*speed*dt, 0, Math.sin(n.angle)*speed*dt));
-    const probe = next.clone().setY(0.4);
-    if (collide(probe, 0.3)) n.angle += 2 + Math.random(); else p.copy(next);
-    n.m.rotation.y = Math.atan2(-Math.cos(n.angle), -Math.sin(n.angle));
-    const centre = p.clone().setY(0.5);
-    if (hands.some(h => h.source && handTarget(h).add(rig.position).distanceTo(centre) < 0.45)) {
-      n.tagged = true;
-      n.m.scale.y = 0.35;
-      hands.forEach(buzz);
-      count++;
-      sign(count === npcs.length ? 'You got them all!' : 'Tagged ' + count + ' / ' + npcs.length);
-      if (count === npcs.length) resetAt = time + 6000;
-    }
-  }
-  if (resetAt && time > resetAt) {
-    resetAt = count = 0;
-    npcs.forEach(n => { n.tagged = false; n.m.scale.y = 1; });
-    sign('Tagged 0 / ' + npcs.length);
-  }
-}
-
 /* ---------- Loop and VR button ---------- */
 let last = 0;
 renderer.setAnimationLoop((time, frame) => {
@@ -302,7 +241,6 @@ renderer.setAnimationLoop((time, frame) => {
       if (Math.abs(x) < 0.3) turned = false;
       move(dt/2); move(dt/2);       // two steps so fast hands don't pass through things
       drawPlayer();
-      playTag(dt, time);
     }
   } else {                          // flat-screen preview
     camera.position.set(Math.sin(time*0.0001)*11, 5, Math.cos(time*0.0001)*11);
