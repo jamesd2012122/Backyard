@@ -48,12 +48,12 @@ addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
 });
-scene.add(new THREE.HemisphereLight(0xffffff, 0x557744, 0.55));
+scene.add(new THREE.HemisphereLight(0xaab4ff, 0x2c3a2a, 0.45));
 const sun = new THREE.DirectionalLight(0xfff2cc, 0.6);
 sun.position.set(5,10,3);
 scene.add(sun);
 
-const mat = c => new THREE.MeshStandardMaterial({ color:c, roughness:0.85, metalness:0 });
+const mat = c => new THREE.MeshStandardMaterial({ color:c, roughness:0.85, metalness:0, envMapIntensity:0.4 });
 // a simple sky-and-ground environment so shiny surfaces have something to reflect
 const sky = new THREE.Scene();
 const dome = new THREE.SphereGeometry(10,32,16), tint = [];
@@ -779,14 +779,14 @@ function streak(dt) {
 }
 
 /* ---------- Golden hour ---------- */
-const HORIZON = 0xffc59a;
+const HORIZON = 0x4a3b6b;
 scene.background = new THREE.Color(HORIZON);
 scene.fog.color.set(HORIZON);
-sun.color.set(0xffb066); sun.intensity = 1.1; sun.position.set(8,5,-6);
+sun.color.set(0xb9a4e8); sun.intensity = 0.55; sun.position.set(8,5,-6);
 const skyColors = [], dp = dome.attributes.position;
 for (let i=0;i<dp.count;i++) {
   const t = Math.max(0, dp.getY(i)/10);
-  const c = new THREE.Color(HORIZON).lerp(new THREE.Color(0x4a5fb5), Math.min(1, t*1.8));
+  const c = new THREE.Color(HORIZON).lerp(new THREE.Color(0x070b24), Math.min(1, t*1.8));
   skyColors.push(c.r,c.g,c.b);
 }
 const skyGeo = dome.clone().setAttribute('color', new THREE.Float32BufferAttribute(skyColors,3));
@@ -806,6 +806,49 @@ const flyGeo = new THREE.BufferGeometry();
 flyGeo.setAttribute('position', new THREE.BufferAttribute(flyPos,3));
 const flies = new THREE.Points(flyGeo, new THREE.PointsMaterial({ color:0xfff27a, size:0.09 }));
 flies.frustumCulled = false; scene.add(flies);
+
+/* ---------- Night sky: stars and planets ---------- */
+const space = new THREE.Group();        // follows you, so it always looks far away
+scene.add(space);
+const stars = [];
+for (let i=0;i<700;i++) {
+  const a = Math.random()*6.283, up = 0.08 + Math.random()*0.92, flat = Math.sqrt(1-up*up);
+  stars.push(Math.cos(a)*flat*52, up*52, Math.sin(a)*flat*52);
+}
+space.add(new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(stars,3)),
+  new THREE.PointsMaterial({ color:0xffffff, size:1.6, sizeAttenuation:false, fog:false })));
+function paint(base, draw) {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = base; g.fillRect(0,0,256,128);
+  draw(g);
+  return new THREE.CanvasTexture(c);
+}
+function spot(g, x,y, rx,ry, color) {
+  g.fillStyle = color; g.beginPath(); g.ellipse(x,y,rx,ry,0,0,6.283); g.fill();
+}
+const bands = colours => g => colours.forEach((c,i) => {
+  g.fillStyle = c; g.fillRect(0, i*128/colours.length, 256, 128/colours.length*0.7);
+});
+const blotches = (n, max, color) => g => {
+  for (let i=0;i<n;i++) { const r = 2+Math.random()*max; spot(g, Math.random()*256, 10+Math.random()*108, r, r, color); }
+};
+function planet(radius, texture, x,y,z) {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(radius,32,20), new THREE.MeshBasicMaterial({ map:texture, fog:false }));
+  m.position.set(x,y,z).setLength(46);
+  space.add(m);
+  return m;
+}
+planet(2.6, paint('#cfd0d6', blotches(70,9,'rgba(90,92,104,0.45)')), -0.5,0.75,-1);          // Moon
+planet(1.7, paint('#c1542f', g => { blotches(45,14,'rgba(110,40,25,0.4)')(g);
+  g.fillStyle = '#f2ece8'; g.fillRect(0,0,256,9); }), 1,0.85,-0.6);                            // Mars
+planet(4.2, paint('#d9b48c', g => { bands(['#a9744f','#ead7bd','#c08a5e','#f0e2cc','#b5754a','#e6cfae','#9c6b4d'])(g);
+  spot(g, 170,82, 20,11, '#b0442c'); }), 1,0.95,0.7);                                         // Jupiter
+const saturn = planet(3, paint('#dcc48f', bands(['#c4a56c','#efe0b4','#cfb27a','#e9d7a5','#bd9c66'])), -1,0.9,0.5);
+const rings = new THREE.Mesh(new THREE.RingGeometry(3.9,6,64),
+  new THREE.MeshBasicMaterial({ color:0xd8c59a, side:THREE.DoubleSide, transparent:true, opacity:0.75, fog:false }));
+rings.rotation.x = 1.25; rings.rotation.y = 0.35;
+saturn.add(rings);
 
 /* ---------- Bounce mushrooms ---------- */
 const shrooms = [[5,-13],[-10,15],[13,9],[-15,-9]];
@@ -1123,6 +1166,8 @@ function tick(time, frame) {
       hunt(time);
       shop(time);
       bundle(time);
+      space.position.copy(rig.position);
+      skyBall.position.copy(rig.position);
       modeBoard();
     }
   } else {                          // flat-screen preview
