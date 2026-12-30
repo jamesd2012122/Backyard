@@ -18,6 +18,7 @@
   <button id="go" disabled>Checking for VR…</button>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/objects/Reflector.js"></script>
 <script>
 const V = (x=0,y=0,z=0) => new THREE.Vector3(x,y,z);
 const scene = new THREE.Scene();
@@ -88,6 +89,32 @@ scene.add(rig);
 const body = new THREE.Group();
 ball(0.2, 0x7d848e, body).scale.y = 1.3;
 rig.add(body);
+
+/* head is only drawn in the mirror, so it never blocks your view */
+const face = new THREE.Group();
+ball(0.17, 0x8b929c, face);
+mesh(new THREE.BoxGeometry(0.27,0.08,0.06), 0x22252b, face, 0,0.02,-0.15);
+ball(0.04, 0x111111, face, 0,-0.05,-0.17);
+for (const s of [-1,1]) {
+  ball(0.028, 0xffffff, face, s*0.065,0.02,-0.185);
+  mesh(new THREE.ConeGeometry(0.06,0.11,8), 0x55595f, face, s*0.11,0.18,0);
+}
+face.visible = false;
+rig.add(face);
+
+/* ---------- Mirror ---------- */
+block(-1.8,1.1,-4.15, 2.6,2.2,0.2, 0x7a4f2e);              // frame
+const mirror = new THREE.Reflector(new THREE.PlaneGeometry(2.4,2), {
+  textureWidth:768, textureHeight:640, color:0x999999, clipBias:0.003
+});
+mirror.position.set(-1.8,1.1,-4.04);
+scene.add(mirror);
+const reflect = mirror.onBeforeRender;
+mirror.onBeforeRender = (...args) => {
+  face.visible = body.visible;
+  reflect(...args);
+  face.visible = false;
+};
 
 const hands = [0,1].map(i => {
   const grip = renderer.xr.getControllerGrip(i);
@@ -241,6 +268,8 @@ renderer.setAnimationLoop((time, frame) => {
       if (Math.abs(x) < 0.3) turned = false;
       move(dt/2); move(dt/2);       // two steps so fast hands don't pass through things
       drawPlayer();
+      face.position.copy(head);
+      face.quaternion.copy(pose.transform.orientation);
     }
   } else {                          // flat-screen preview
     camera.position.set(Math.sin(time*0.0001)*11, 5, Math.cos(time*0.0001)*11);
