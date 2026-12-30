@@ -128,7 +128,7 @@ function wall(x,z,w,d,from=0) {
 }
 for (const s of [-1,1]) wall(0,s*22, 45,1);
 wall(-22,0, 1,43);
-wall(22,-12.25, 1,18.5); wall(22,12.25, 1,18.5);             // east side has a doorway
+wall(22,-12.25, 1,18.5); wall(22,7, 1,8); wall(22,19.25, 1,4.5); wall(22,14, 1,6, 5);             // east side has a doorway
 wall(22,0, 1,6, 5);
 
 // each scenery model sits in a "slot" so a downloaded .glb file can replace it
@@ -461,24 +461,71 @@ function label(w,h) {
   };
   return { draw, mat:new THREE.MeshBasicMaterial({ map:tex }) };
 }
-block(-0.2,0.55,-1.85, 0.7,1.1,0.2, 0x39404d);
+block(-0.2,0.65,-1.85, 0.7,1.3,0.2, 0x39404d);
 const screen = label(512,200);
 const screenMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.66,0.26), screen.mat);
 screenMesh.position.set(-0.2,0.93,-1.745);
 scene.add(screenMesh);
-const keys = ['1','2','3','4','5','6','7','8','9','DEL','0','JOIN'].map((name,i) => {
-  const l = label(128,128);
-  l.draw([name], name.length > 1 ? 40 : 72, '#2b6cb0');
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(0.13,0.12), l.mat);
-  m.position.set(-0.38+(i%3)*0.18, 0.66-Math.floor(i/3)*0.15, -1.74);
+function key(name, x,y, w, action) {
+  const l = label(Math.round(w*1000),110);
+  l.draw([name], name.length > 1 ? 34 : 70, '#2b6cb0');
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w,0.11), l.mat);
+  m.position.set(x,y,-1.74);
   scene.add(m);
-  return { name, m };
-});
+  return { m, name, action };
+}
+let mode = 'ROOM', myName = 'CRITTER', colour = '555';
+try {
+  const d = JSON.parse(localStorage.getItem('critters-me'));
+  if (d) { myName = String(d.name || myName); colour = /^\d{3}$/.test(d.colour) ? d.colour : colour; }
+} catch (e) {}
+const saveMe = () => { try { localStorage.setItem('critters-me', JSON.stringify({ name:myName, colour })); } catch (e) {} };
+const FUR = [0x7d848e, 0x8b929c];
+function dye(obj, digits) {            // colour code: red, green, blue, each 0 to 9
+  const c = new THREE.Color(...[...digits].map(d => d/9));
+  obj.traverse(o => {
+    if (!o.material) return;
+    if (FUR.includes(o.material.color.getHex())) o.userData.fur = true;
+    if (o.userData.fur) o.material.color.copy(c);
+  });
+}
+const tintMe = () => [face, body, ...hands.map(h => h.arm)].forEach(o => dye(o, colour));
+if (colour !== '555') tintMe();         // 555 keeps the original grey
+
+const keys = ['1','2','3','4','5','6','7','8','9','DEL','0','JOIN'].map((n,i) =>
+  key(n, -0.38+(i%3)*0.18, 0.66-Math.floor(i/3)*0.15, 0.13, () => number(n)));
+['ROOM','NAME','COLOUR'].forEach((n,i) => keys.push(key(n, -0.41+i*0.21, 1.18, 0.19, () => { mode = n; show(); })));
+const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'DEL'].map((n,i) =>
+  key(n, -1.33+(i%6)*0.13, 0.82-Math.floor(i/6)*0.13, 0.11, () => {
+    myName = n === 'DEL' ? myName.slice(0,-1) : (myName + n).slice(0,10);
+    saveMe(); show();
+  }));
+keys.push(...letters);
 
 let code = '', peer = null, hostLink = null, session = 0, lastSend = 0;
 const links = new Map(), others = new Map(), states = new Map();
-const show = status => screen.draw(['CODE: ' + (code || '----'), status], 48);
-show('Type 4-6 numbers');
+let status = 'Type 4-6 numbers';
+function show(text) {
+  if (text) status = text;
+  letters.forEach(k => k.m.visible = mode === 'NAME');
+  screen.draw(mode === 'NAME' ? ['NAME: ' + myName, 'Use the letters on the left']
+    : mode === 'COLOUR' ? ['COLOUR: ' + colour, 'Type 3 numbers: red green blue']
+    : ['CODE: ' + (code || '----'), status], 36);
+}
+function number(n) {
+  if (mode === 'COLOUR') {
+    if (n === 'JOIN') return;
+    colour = n === 'DEL' ? colour.slice(0,-1) : ((colour.length === 3 ? '' : colour) + n);
+    if (colour.length === 3) { tintMe(); saveMe(); }
+    return show();
+  }
+  if (mode === 'NAME') return;
+  if (n === 'JOIN') return join();
+  leave();
+  code = n === 'DEL' ? code.slice(0,-1) : (code + n).slice(0,6);
+  show('Press JOIN');
+}
+show();
 
 function leave() {
   session++;
@@ -533,17 +580,13 @@ function pressKeys() {
   for (const h of hands) {
     if (!h.source) continue;
     const p = h.anchor || handTarget(h).add(rig.position);
-    const key = keys.find(k => k.m.position.distanceTo(p) < 0.085);
-    if (key && key !== h.key) {
-      buzz(h);
-      if (key.name === 'JOIN') join();
-      else {
-        leave();
-        code = key.name === 'DEL' ? code.slice(0,-1) : (code + key.name).slice(0,6);
-        show('Press JOIN');
-      }
+    let hit = null, near = 0.08;
+    for (const k of keys) {
+      const d = k.m.position.distanceTo(p);
+      if (k.m.visible && d < near) { hit = k; near = d; }
     }
-    h.key = key;
+    if (hit && hit !== h.key) { buzz(h); hit.action(); }
+    h.key = hit;
   }
 }
 function avatar() {
@@ -554,6 +597,11 @@ function avatar() {
   const body = makeBody();
   g.add(head, body);
   const a = { g, head, body, l:paw(g), r:paw(g) };
+  const tag = label(256,64);
+  tag.sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map:tag.mat.map }));
+  tag.sprite.scale.set(0.6,0.15,1);
+  g.add(tag.sprite);
+  a.tag = tag;
   scene.add(g);
   return a;
 }
@@ -564,7 +612,15 @@ function network(time) {
     const a = others.get(id);
     a.head.position.fromArray(s.p);
     a.head.quaternion.fromArray(s.q);
-    const style = Number.isInteger(s.h) && s.h >= 0 && s.h < 3 ? s.h : -1;
+    const look = String(s.n).replace(/[^A-Z]/g,'').slice(0,10) + '|' + (/^\d{3}$/.test(s.c) ? s.c : '555');
+    if (a.look !== look) {
+      a.look = look;
+      const [who, fur] = look.split('|');
+      a.tag.draw([who], 40);
+      if (fur !== '555' || a.tinted) { [a.head, a.body].forEach(o => dye(o, fur)); a.tinted = true; }
+    }
+    a.tag.sprite.position.fromArray(s.p).y += 0.5;
+    const style = Number.isInteger(s.h) && s.h >= 0 && s.h < 8 ? s.h : -1;
     if (a.style !== style) {
       a.head.children.filter(c => c.name === 'hat').forEach(c => a.head.remove(c));
       if (style >= 0) a.head.add(hat(style));
@@ -587,7 +643,7 @@ function network(time) {
   const me = {
     p: head.clone().applyQuaternion(rig.quaternion).add(rig.position).toArray(),
     q: rig.quaternion.clone().multiply(face.quaternion).toArray(),
-    l: hand(-1), r: hand(1), h: worn
+    l: hand(-1), r: hand(1), h: worn, n: myName, c: colour
   };
   if (hostLink) hostLink.send(me);
   else {
@@ -768,6 +824,21 @@ function hat(i) {
     for (let k=0;k<6;k++) mesh(new THREE.ConeGeometry(0.03,0.09,8), 0xffd23f, g,
       Math.cos(k*1.047)*0.1, 0.255, Math.sin(k*1.047)*0.1);
     ball(0.025, 0xe23b4e, g, 0,0.185,-0.125);
+  } else if (i === 3) {           // sunglasses
+    for (const x of [-0.07,0.07]) mesh(new THREE.BoxGeometry(0.1,0.06,0.02), 0x111111, g, x,0.03,-0.225);
+    mesh(new THREE.BoxGeometry(0.05,0.012,0.012), 0xffd23f, g, 0,0.05,-0.23);
+  } else if (i === 4) {           // headphones
+    mesh(new THREE.TorusGeometry(0.21,0.022,8,20,3.14), 0x222222, g, 0,0,0);
+    for (const x of [-0.21,0.21]) ball(0.07, 0xe23b4e, g, x,0,0);
+  } else if (i === 5) {           // cowboy hat
+    mesh(new THREE.CylinderGeometry(0.25,0.25,0.02,20), 0x8a5a2b, g, 0,0.16,0);
+    mesh(new THREE.CylinderGeometry(0.09,0.12,0.14,16), 0x8a5a2b, g, 0,0.24,0);
+  } else if (i === 6) {           // wizard hat
+    mesh(new THREE.CylinderGeometry(0.2,0.2,0.02,20), 0x2b3a8f, g, 0,0.16,0);
+    mesh(new THREE.ConeGeometry(0.13,0.4,16), 0x2b3a8f, g, 0,0.37,0);
+    ball(0.035, 0xffd23f, g, 0,0.3,-0.09);
+  } else if (i === 7) {           // halo
+    mesh(new THREE.TorusGeometry(0.13,0.018,8,24), 0xffd23f, g, 0,0.34,0).rotation.x = 1.57;
   }
   return g;
 }
@@ -780,8 +851,8 @@ try {
   if (d) { wallet = d.wallet || 0; owned = d.owned || []; worn = Number.isInteger(d.worn) ? d.worn : -1; }
 } catch (e) {}
 const save = () => { try { localStorage.setItem('critters-shop', JSON.stringify({ wallet, owned, worn })); } catch (e) {} };
-const goods = [['Party hat',3],['Top hat',6],['Crown',12]].map(([name,price],i) => {
-  const z = -3.5+i*3.5;
+const goods = [['Party hat',3],['Top hat',6],['Crown',12],['Shades',5],['Headphones',8],['Cowboy hat',10],['Wizard hat',14],['Halo',20]].map(([name,price],i) => {
+  const z = -6+i*1.7;
   block(30,0.45,z, 0.8,0.9,0.8, 0x80522f);
   const show = hat(i);
   show.scale.setScalar(2);
@@ -813,6 +884,19 @@ function shop(time) {
   }
   goods.forEach(g => g.show.rotation.y = time*0.001);
 }
+
+/* ---------- Bounce park, next to the shop ---------- */
+block(28,-0.5,14.25, 12,1,12, 0x3f8f45);
+block(34,2.5,14.25, 0.5,5,12, 0x2b6cb0);
+block(28,2.5,20.25, 12.5,5,0.5, 0x2b6cb0);
+sign(21.45,5.7,14, 4,1, ['BOUNCE PARK'], 60);
+for (const [x,z] of [[25,11],[31,12],[27,17]]) {
+  shrooms.push([x,z]);
+  mesh(new THREE.CylinderGeometry(0.3,0.4,0.5,10), 0xf1e6d0, scene, x,0.25,z);
+  mesh(new THREE.SphereGeometry(0.9,16,8,0,6.29,0,1.57), 0xe23b4e, scene, x,0.4,z).scale.y = 0.45;
+}
+[[25,2,14,0xffd23f],[29,3,15,0xe23b4e],[32,4,17,0xffd23f],[32,1.2,10,0xe23b4e]].forEach(([x,y,z,c]) => block(x,y,z, 1.8,0.3,1.8, c));
+for (const x of [24,28,32]) block(x,1.5,19, 0.5,3,0.5, 0x7a4f2e);
 
 /* ---------- Loop and VR button ---------- */
 let last = 0;
