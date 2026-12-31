@@ -690,6 +690,7 @@ function dressMe() {                    // the owner outfit wins if both are on
 async function unlock(text, quiet) {
   if (await fingerprint(text) !== OWNER_HASH) { if (!quiet) { note = 'Wrong code'; show(); } return; }
   ownerOk = true;
+  loadKey(text).catch(() => {});
   try { localStorage.setItem('critters-owner', text); } catch (e) {}
   wearOutfit(true);
   owned = HAT_NAMES.map((_,i) => i); claimed = [...BADGES]; wallet = 9999;
@@ -749,6 +750,7 @@ function leave() {
   showTag();
 }
 function join() {
+  if (Date.now() < banUntil) return show('You are banned for 1 day');
   if (code.length < 4) return show('Need at least 4 numbers');
   if (!window.Peer) return show('Multiplayer did not load');
   leave();
@@ -866,6 +868,13 @@ function network(time) {
       if (role) { a.outfit = OUTFITS[role](); a.head.add(a.outfit[0]); a.body.add(a.outfit[1]); }
       a.role = role;
     }
+    const tool = ['ban','kick','freeze'].includes(s.hm) ? s.hm : '';
+    if (tool !== (a.tool || '')) {
+      if (a.hammer) a.r.remove(a.hammer);
+      a.hammer = tool ? makeHammer(tool) : null;
+      if (a.hammer) a.r.add(a.hammer);
+      a.tool = tool;
+    }
     a.tag.sprite.position.fromArray(s.p).y += s.w === true ? 0.74 : 0.55;
     const style = Number.isInteger(s.h) && s.h >= 0 && s.h < 16 ? s.h : -1;
     if (a.style !== style) {
@@ -903,7 +912,7 @@ function network(time) {
     q: rig.quaternion.clone().multiply(face.quaternion).toArray(),
     l: hand(-1), r: hand(1), h: worn, n: myName, c: colour, o: badge, w: ownerOn, m: modOn,
     lq: turn(-1), rq: turn(1),
-    lf: fingers(-1), rf: fingers(1)
+    lf: fingers(-1), rf: fingers(1), cmd: order, hm: hammer
   };
   if (hostLink) hostLink.send(me);
   else {
@@ -1117,7 +1126,7 @@ function referee(all, time) {           // the host runs this; all: [id, state] 
   if (marked.size === all.length-1) { it = pick(all.filter(([id]) => id !== it)); marked = new Set(); safeUntil = time+5000; }
 }
 const myId = () => hostLink ? peer.id : 'host';
-const isFrozen = () => gameMode === 'FREEZE' && marked.has(myId());
+const isFrozen = () => Date.now() < frozenUntil || (gameMode === 'FREEZE' && marked.has(myId()));
 const glow = (g, hex) => g.traverse(o => { if (o.material && o.material.emissive) o.material.emissive.setHex(hex); });
 function colourOf(id) {                 // orange: it or infected. Blue: frozen
   if (id === it || (gameMode === 'INFECT' && marked.has(id))) return 0xb84000;
@@ -2005,6 +2014,92 @@ function modMenu() {
   });
 }
 
+/* ---------- Owner hammers: orders are signed, and only the owner's code unlocks the signing key ---------- */
+const SEAL = {"pub":"BOWxhtrzRhZk19Es9a5WOaK2RM9Vr9NSbaQuIkO+phh9QH0ub8TZ6nWmJRpl2DFHghu1Be2y/Wn4KvefQAznUzc=","salt":"DO8bTlIcBjtSLSLCL3Dhqg==","iv":"g0PRhytTXIWFrkz7","key":"Eu8h47fjqF7kWCkbb9nay7RvlsD/8Yd7WDpmCOVfPwHTumRO8liZyyMzwZTvRORrbZ2r7hGtDiSD6xql2GWh9ps6xp7nqiNC3OJu0uygTJJtIvP9mqM4AUIxSbzd/k2izYPi7Bl0bSqy6Wydg7X1CB1ke5rIzfYhZ8dhlQJzk6xUR8uF4vR2lNG5PHlODAIArgFwRC7pvQYiiQ=="};
+const bytes = t => Uint8Array.from(atob(t), c => c.charCodeAt(0));
+let signer = null, frozenUntil = 0, banUntil = 0, order = null, orderEnds = 0;
+try { banUntil = +localStorage.getItem('critters-ban') || 0; } catch (e) {}
+const done = new Set();
+async function loadKey(text) {
+  const c = crypto.subtle;
+  const base = await c.importKey('raw', new TextEncoder().encode(text), 'PBKDF2', false, ['deriveKey']);
+  const aes = await c.deriveKey({ name:'PBKDF2', salt:bytes(SEAL.salt), iterations:200000, hash:'SHA-256' }, base,
+    { name:'AES-GCM', length:256 }, false, ['decrypt']);
+  const raw = await c.decrypt({ name:'AES-GCM', iv:bytes(SEAL.iv) }, aes, bytes(SEAL.key));
+  signer = await c.importKey('pkcs8', raw, { name:'ECDSA', namedCurve:'P-256' }, false, ['sign']);
+}
+const wording = o => new TextEncoder().encode([code, o.to, o.act, o.time].join('|'));
+async function sendOrder(to, act) {
+  if (!signer) return;
+  const o = { to, act, time:Date.now() };
+  o.sig = Array.from(new Uint8Array(await crypto.subtle.sign({ name:'ECDSA', hash:'SHA-256' }, signer, wording(o))));
+  order = o; orderEnds = Date.now()+2000;
+  show(act.toUpperCase() + ' sent');
+}
+async function obey(o) {
+  if (ownerOk || !o || o.to !== myId() || !Array.isArray(o.sig) || Math.abs(Date.now()-o.time) > 300000) return;
+  const id = o.sig.join();
+  if (done.has(id)) return;
+  done.add(id);
+  const pub = await crypto.subtle.importKey('raw', bytes(SEAL.pub), { name:'ECDSA', namedCurve:'P-256' }, false, ['verify']);
+  if (!await crypto.subtle.verify({ name:'ECDSA', hash:'SHA-256' }, pub, new Uint8Array(o.sig), wording(o))) return;
+  if (o.act === 'freeze') { frozenUntil = Date.now()+20000; show('Frozen for 20 seconds'); }
+  if (o.act === 'ban') {
+    banUntil = Date.now()+86400000;
+    try { localStorage.setItem('critters-ban', banUntil); } catch (e) {}
+  }
+  if (o.act === 'ban' || o.act === 'kick') throwOut(o.act === 'ban' ? 'You are banned for 1 day' : 'You were kicked');
+}
+function throwOut(message) {
+  leave(); code = ''; show(message);
+  const session = renderer.xr.getSession && renderer.xr.getSession();
+  if (session) session.end();
+  document.getElementById('go').textContent = message;
+}
+function makeHammer(kind) {
+  const colour = { ban:0xd92b2b, kick:0xff9a1f, freeze:0x55d6ff }[kind];
+  const g = new THREE.Group();
+  mesh(new THREE.CylinderGeometry(0.018,0.018,0.36,8), 0x5a3d24, g, 0,0.13,-0.03);
+  mesh(new THREE.BoxGeometry(0.13,0.12,0.26), colour, g, 0,0.33,-0.03).material.emissive.setHex(colour).multiplyScalar(0.3);
+  return g;
+}
+let hammer = '', held3 = null;
+const hammerItems = [['ban','BAN HAMMER'],['kick','KICK HAMMER'],['freeze','FREEZE HAMMER'],['','PUT AWAY']].map(([kind,text],i) => {
+  const at = V(30 + (i%2 ? -0.75 : 0.75), 1.5-Math.floor(i/2)*0.45, 45.95);
+  return { kind, text, at, sign:sign(at.x, at.y, at.z, 1.3,0.32, [text], 44, Math.PI) };
+});
+function equip(kind) {
+  hammer = kind;
+  if (held3) held3.parent.remove(held3);
+  held3 = null;
+  const right = hands.find(h => h.side === 1);
+  if (kind && right) right.model.add(held3 = makeHammer(kind));
+  hammerItems.forEach(b => b.sign.draw([b.kind && b.kind === kind ? '> ' + b.text + ' <' : b.text], 44));
+}
+function hammers(time) {
+  states.forEach(s => { if (s.cmd) obey(s.cmd); });
+  if (Date.now() > orderEnds) order = null;
+  if (!ownerOk) return;
+  for (const h of hands) {
+    if (!h.source) continue;
+    const at = handTarget(h).add(rig.position);
+    const speed = h.last3 ? at.distanceTo(h.last3)/Math.max(time-h.time3,1)*1000 : 0;
+    h.last3 = at; h.time3 = time;
+    const b = hammerItems.find(b => Math.abs(at.x-b.at.x) < 0.65 && Math.abs(at.y-b.at.y) < 0.2 && Math.abs(at.z-b.at.z) < 0.2);
+    if (b && b !== h.item3) { equip(b.kind); buzz(h); }
+    h.item3 = b;
+    if (h.side !== 1 || !held3 || speed < 1 || time < (h.ready || 0)) continue;
+    const tip = held3.localToWorld(V(0,0.33,-0.03));
+    for (const [id,a] of others) {
+      const head2 = a.head.position, chest = head2.clone().setY(head2.y-0.42);
+      if (tip.distanceTo(head2) < 0.45 || tip.distanceTo(chest) < 0.45) {
+        sendOrder(id, hammer); buzz(h); tone(220,60,0.2,0.3); h.ready = time+2000;
+        break;
+      }
+    }
+  }
+}
+
 /* ---------- Lag fix: glue still scenery together so it draws in a few big batches ---------- */
 function batch() {
   const keep = new Set([...gems, ...rings2, ...movers.map(m => m.mesh), ...pads.map(p => p.mesh), disco, mirror]);
@@ -2098,6 +2193,7 @@ function tick(time, frame) {
       hopFrog();
       cull();
       modMenu();
+      hammers(time);
       space.position.copy(rig.position);
       skyBall.position.copy(rig.position);
       modeBoard();
@@ -2124,6 +2220,7 @@ if (navigator.xr) {
     go.disabled = false;
     go.textContent = 'Enter VR';
     go.onclick = async () => {
+      if (Date.now() < banUntil) { go.textContent = 'You are banned. Try again tomorrow'; return; }
       startAudio();
       const session = await navigator.xr.requestSession('immersive-vr');
       camera.position.set(0,0,0);
