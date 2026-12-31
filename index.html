@@ -374,10 +374,12 @@ rig.add(face);
 /* ---------- Mirror ---------- */
 block(-1.8,1.1,-4.15, 2.6,2.2,0.2, 0x7a4f2e);              // frame
 const mirror = new THREE.Reflector(new THREE.PlaneGeometry(2.4,2), {
-  textureWidth:384, textureHeight:320, color:0x999999, clipBias:0.003
+  textureWidth:1152, textureHeight:960, color:0x858585, clipBias:0.003
 });
 mirror.position.set(-1.8,1.1,-4.04);
 scene.add(mirror);
+for (const [x,y,w,h] of [[0,1.04,2.56,0.09],[0,-1.04,2.56,0.09],[-1.24,0,0.09,2.17],[1.24,0,0.09,2.17]])
+  Object.assign(mesh(new THREE.BoxGeometry(w,h,0.07), 0xc9a227, scene, -1.8+x, 1.1+y, -4.03).material, { roughness:0.25, metalness:0.8 });
 const reflect = mirror.onBeforeRender;
 mirror.onBeforeRender = (...args) => {
   if (rig.position.distanceTo(mirror.position) > 4.5) return;   // saves a lot of work
@@ -427,9 +429,10 @@ function collide(p, r) {
 }
 
 /* ---------- Movement ---------- */
-const ARM = 1.4;            // arm reach multiplier
-const JUMP = 1.15;          // launch strength
-const MAX_SPEED = 7.5;
+const ARM = 1.15;
+const JUMP = 1.1;
+const MAX_SPEED = 6.5;
+const HAND = 0.06, SLIDE = 0.03, UNSTICK = 1, HISTORY = 8, MIN_SPEED = 0.4;
 const velocity = V(), history = [], head = V();
 const menu = { fly:false, platforms:false, low:false, size:0, boost:false };
 let wasHolding = false, turned = false;
@@ -448,83 +451,90 @@ function snapTurn(angle) {
   hands.forEach(h => h.anchor = h.last = null);
 }
 
+/* Gorilla Tag-style locomotion: hands stick where they touch, you move the opposite way,
+   gravity never stops, and letting go launches you with your recent average speed. */
+function sweepHand(from, to) {                 // first surface between two hand positions
+  const steps = Math.max(1, Math.ceil(from.distanceTo(to)/0.04));
+  for (let i=1; i<=steps; i++) {
+    const p = from.clone().lerp(to, i/steps), n = collide(p, HAND);
+    if (!n) continue;
+    const rest = to.clone().sub(p);
+    rest.addScaledVector(n, -rest.dot(n));     // what is left of the swing, along the surface
+    p.addScaledVector(rest, n.slip ? 1 : SLIDE);
+    collide(p, HAND);
+    return { p, n, slip:!!n.slip };
+  }
+  return null;
+}
 function move(dt) {
   const start = rig.position.clone();
-  if (!wasHolding) {
-    velocity.y -= (menu.low || rig.position.z > 33 ? 3.5 : 9.8)*dt;     // low gravity in the mod room
-    rig.position.addScaledVector(velocity, dt);
+  velocity.y -= (menu.low || rig.position.z > 33 ? 3.5 : 9.8)*dt;
+  for (let i=0;i<3;i++) { rig.position.addScaledVector(velocity, dt/3); keepBodyOut(dt/3); }
+
+  const sink = V(0, -2*9.8*dt*dt, 0), push = V();
+  let count = 0;
+  for (const h of hands) {
+    if (!h.source) { h.anchor = h.last = null; h.touch = false; continue; }
+    const now = handTarget(h).add(rig.position);
+    if (!h.last) { h.last = now.clone(); h.touch = false; }
+    const hit = sweepHand(h.last, now.clone().add(sink));
+    let step = null;
+    if (hit && !hit.slip) {
+      step = (h.touch ? h.last : hit.p).clone().sub(now);
+      velocity.set(0,0,0);
+    }
+    if (step) push.add(step);
+    if (step || h.touch) count++;
   }
-  const push = V();
-  let holding = 0;
-  const held = [];
+  if (count > 1) push.divideScalar(2);
+  rig.position.add(push);
+  keepBodyOut(dt);
+
+  let holding = false;
   for (const h of hands) {
     if (!h.source) continue;
-    const target = handTarget(h).add(rig.position);
-    if (h.anchor) {
-      const off = target.clone().sub(h.anchor);
-      if (off.length() > 1) { h.anchor = h.last = null; }           // stretched too far
-      else if (off.dot(h.normal) > 0.025) h.anchor = null;          // lifted off
-      else {                                                        // ease along the surface so it never glues
-        off.addScaledVector(h.normal, -off.dot(h.normal));
-        h.anchor.addScaledVector(off, Math.min(1, dt*2.5));
-      }
+    const now = handTarget(h).add(rig.position);
+    const hit = sweepHand(h.last, now);
+    const touching = !!hit && !hit.slip && now.distanceTo(hit.p) < UNSTICK;
+    if (touching) {                             // one tap per real slap, not one per tremor
+      if (performance.now() - (h.touched || 0) > 150) { buzz(h); if (audio) hiss(700,0.15,0.06); }
+      h.touched = performance.now();
     }
-    if (!h.anchor) {
-      // sweep from where the hand was, so fast swings can't skip through a surface
-      const from = h.last || target;
-      const steps = Math.max(1, Math.ceil(from.distanceTo(target)/0.05));
-      for (let i=1; i<=steps; i++) {
-        const p = from.clone().lerp(target, i/steps);
-        const n = collide(p, 0.08);
-        if (n && n.slip) break;                        // no grip on wall tops
-        if (n) { h.anchor = p; h.normal.copy(n); buzz(h); if (audio) hiss(700,0.15,0.06); break; }
-      }
-    }
-    h.last = (h.anchor || target).clone();
-    if (h.anchor) { held.push({ h, d:h.anchor.clone().sub(target) }); holding++; }
-  }
-  if (holding) {                         // the hand that moves more counts for more
-    let total = 0;
-    for (const { d } of held) { const w = d.length()+1e-6; push.addScaledVector(d, w); total += w; }
-    push.divideScalar(total);
-    rig.position.add(push);
-    for (const { h, d } of held) {       // let the other hand slide along instead of dragging
-      const rest = push.clone().sub(d);
-      h.anchor.add(rest.addScaledVector(h.normal, -rest.dot(h.normal)));
-    }
+    h.last = touching || (hit && hit.slip) ? hit.p : now;
+    h.touch = touching;
+    h.anchor = touching ? h.last : null;
+    if (touching) { h.normal.copy(hit.n); holding = true; }
   }
 
-  // keep head and body out of walls and floor
+  history.push(rig.position.clone().sub(start).divideScalar(dt));
+  if (history.length > HISTORY) history.shift();
+  if (holding) {
+    const average = V();
+    history.forEach(v => average.add(v));
+    average.divideScalar(HISTORY);
+    if (average.length() > MIN_SPEED)
+      velocity.copy(average.multiplyScalar(JUMP)).clampLength(0, MAX_SPEED).multiplyScalar(menu.boost ? 1.8 : 1);
+  }
+  wasHolding = holding;
+  if (rig.position.y < -8 || rig.position.x < -54 || rig.position.x > 37 || rig.position.z < -64 || rig.position.z > 47) {
+    rig.position.set(0,1,0); velocity.set(0,0,0); history.length = 0;
+    hands.forEach(h => h.anchor = h.last = null);
+  }
+}
+function keepBodyOut(dt) {                     // head and body never go through walls or floor
   for (const [drop, r] of [[0,0.18],[0.45,0.22]]) {
     const p = head.clone().applyQuaternion(rig.quaternion).add(rig.position);
     p.y -= drop;
-    const before = p.clone();
-    const n = collide(p, r);
+    const before = p.clone(), n = collide(p, r);
     if (!n) continue;
     rig.position.add(p.sub(before));
     const into = velocity.dot(n);
     if (into < 0) velocity.addScaledVector(n, -into);
-    if (n.slip && n.y > 0.7) {                  // slide off the wall top, back into the yard
+    if (n.slip && n.y > 0.7) {
       if (Math.abs(p.x) > 21) velocity.x -= Math.sign(p.x)*6*dt;
       if (Math.abs(p.z) > 21) velocity.z -= Math.sign(p.z)*6*dt;
-    } else if (n.y > 0.7 && !holding) velocity.multiplyScalar(Math.max(0, 1-5*dt));
+    } else if (n.y > 0.7) velocity.multiplyScalar(Math.max(0, 1-5*dt));
   }
-
-  if (holding) {
-    history.push(rig.position.clone().sub(start).divideScalar(dt));
-    if (history.length > 10) history.shift();
-    velocity.set(0,0,0);
-  } else if (wasHolding && history.length) {
-    velocity.set(0,0,0);
-    history.forEach(v => velocity.add(v));
-    velocity.divideScalar(history.length);
-    if (velocity.length() > 1) velocity.multiplyScalar(JUMP);   // boost real jumps, not small shuffles
-    velocity.clampLength(0, MAX_SPEED);
-    if (menu.boost) velocity.multiplyScalar(1.8);
-    history.length = 0;
-  }
-  wasHolding = holding > 0;
-  if (rig.position.y < -8 || rig.position.x < -54 || rig.position.x > 37 || rig.position.z < -64 || rig.position.z > 47) { rig.position.set(0,1,0); velocity.set(0,0,0); hands.forEach(h => h.anchor = h.last = null); }
 }
 
 function drawPlayer() {
@@ -2173,7 +2183,7 @@ function tick(time, frame) {
       if (Math.abs(x) > 0.7 && !turned) { snapTurn(-Math.sign(x)*THREE.MathUtils.degToRad(prefs.turn)); turned = true; }
       if (Math.abs(x) < 0.3) turned = false;
       if (isFrozen()) velocity.set(0,0,0);   // frozen players stay put
-      else { move(dt/2); move(dt/2); }       // two steps so fast hands don't pass through things
+      else move(dt);       // two steps so fast hands don't pass through things
       face.position.copy(head).divideScalar(rig.scale.x);
       face.quaternion.copy(pose.transform.orientation);
       drawPlayer();
