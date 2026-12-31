@@ -127,7 +127,7 @@ function wall(x,z,w,d,from=0) {
   block(x,12.25,z, w+0.3,0.5,d+0.3, 0xbfe8ff, true);         // slippery top
 }
 for (const s of [-1,1]) wall(0,s*22, 45,1);
-wall(-22,0, 1,43);
+wall(-22,-12.25, 1,18.5); wall(-22,12.25, 1,18.5); wall(-22,0, 1,6, 5);
 wall(22,-12.25, 1,18.5); wall(22,7, 1,8); wall(22,19.25, 1,4.5); wall(22,14, 1,6, 5);             // east side has a doorway
 wall(22,0, 1,6, 5);
 
@@ -450,7 +450,7 @@ function move(dt) {
     history.length = 0;
   }
   wasHolding = holding > 0;
-  if (rig.position.y < -8 || rig.position.x < -24 || rig.position.x > 36 || Math.abs(rig.position.z) > 24) { rig.position.set(0,1,0); velocity.set(0,0,0); hands.forEach(h => h.anchor = h.last = null); }
+  if (rig.position.y < -8 || rig.position.x < -42 || rig.position.x > 36 || Math.abs(rig.position.z) > 24) { rig.position.set(0,1,0); velocity.set(0,0,0); hands.forEach(h => h.anchor = h.last = null); }
 }
 
 function drawPlayer() {
@@ -677,17 +677,15 @@ function network(time) {
       a.tag.draw([who], 40);
       if (fur !== '555' || a.tinted) { [a.head, a.body, a.l, a.r, a.armL, a.armR].forEach(o => dye(o, fur)); a.tinted = true; }
     }
-    if (!!s.o !== !!a.badge) {
-      if (s.o) a.body.add(a.badge = makeBadge());
-      else { a.body.remove(a.badge); a.badge = null; }
-    }
-    const facing = yawOf(a.head.quaternion);
-    for (const [k,arm,side] of [['l',a.armL,-1],['r',a.armR,1]]) {
-      arm.visible = !!s[k];
-      if (s[k]) poseArm(arm, shoulderOf(a.head.position, side, facing), a[k].position, side, facing);
+    const pin = BADGES.includes(s.o) ? s.o : '';
+    if (a.pin !== pin) {
+      if (a.badge) a.body.remove(a.badge);
+      a.badge = pin ? makeBadge(pin) : null;
+      if (a.badge) a.body.add(a.badge);
+      a.pin = pin;
     }
     a.tag.sprite.position.fromArray(s.p).y += 0.5;
-    const style = Number.isInteger(s.h) && s.h >= 0 && s.h < 8 ? s.h : -1;
+    const style = Number.isInteger(s.h) && s.h >= 0 && s.h < 10 ? s.h : -1;
     if (a.style !== style) {
       a.head.children.filter(c => c.name === 'hat').forEach(c => a.head.remove(c));
       if (style >= 0) a.head.add(hat(style));
@@ -721,7 +719,7 @@ function network(time) {
   const me = {
     p: head.clone().applyQuaternion(rig.quaternion).add(rig.position).toArray(),
     q: rig.quaternion.clone().multiply(face.quaternion).toArray(),
-    l: hand(-1), r: hand(1), h: worn, n: myName, c: colour, o: og.on,
+    l: hand(-1), r: hand(1), h: worn, n: myName, c: colour, o: badge,
     lq: turn(-1), rq: turn(1),
     lf: fingers(-1), rf: fingers(1)
   };
@@ -989,10 +987,10 @@ for (const y of [2.2,3.1]) {
 }
 mesh(new THREE.BoxGeometry(5,0.03,7), 0xb8343c, scene, 27.5,0.02,0);        // rug
 for (const x of [25,31]) for (const z of [-5,5]) glowBall(0.22, 0xffe9a8, x,4.6,z);
-function sign(x,y,z, w,h, lines, size) {
+function sign(x,y,z, w,h, lines, size, turn=-Math.PI/2) {
   const l = label(512, Math.round(512*h/w));
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w,h), l.mat);
-  m.position.set(x,y,z); m.rotation.y = -Math.PI/2; scene.add(m);
+  m.position.set(x,y,z); m.rotation.y = turn; scene.add(m);
   l.draw(lines, size);
   return l;
 }
@@ -1028,6 +1026,14 @@ function hat(i) {
     ball(0.035, 0xffd23f, g, 0,0.3,-0.09);
   } else if (i === 7) {           // halo
     mesh(new THREE.TorusGeometry(0.13,0.018,8,24), 0xffd23f, g, 0,0.34,0).rotation.x = 1.57;
+  } else if (i === 8) {           // frog hat
+    ball(0.14, 0x4f8a34, g, 0,0.16,0).scale.y = 0.55;
+    for (const x of [-0.075,0.075]) { ball(0.05, 0x4f8a34, g, x,0.23,-0.06); ball(0.022, 0x111111, g, x,0.235,-0.105); }
+  } else if (i === 9) {           // space antennae
+    for (const x of [-0.08,0.08]) {
+      mesh(new THREE.CylinderGeometry(0.008,0.008,0.18,6), 0xbfc4d0, g, x,0.24,0);
+      ball(0.035, 0x35e0ff, g, x,0.35,0).material.emissive.setHex(0x1590aa);
+    }
   }
   return g;
 }
@@ -1081,9 +1087,9 @@ block(28,2.5,20.25, 12.5,5,0.5, 0x2b6cb0);
 sign(21.45,5.7,14, 4,1, ['BUNDLES'], 72);
 mesh(new THREE.BoxGeometry(5,0.03,5), 0xd9a441, scene, 27.5,0.02,14);
 for (const x of [25,31]) for (const z of [11,17]) glowBall(0.22, 0xffe9a8, x,4.6,z);
-function makeBadge() {
+function makeBadge(text) {
   const g = new THREE.Group(), l = label(128,128);
-  l.draw(['OG'], 64);
+  l.draw([text], text.length > 2 ? 34 : 64);
   mesh(new THREE.CylinderGeometry(0.065,0.065,0.012,24), 0xffd23f, g).rotation.x = 1.57;
   const face = new THREE.Mesh(new THREE.CircleGeometry(0.052,24), l.mat);
   face.position.z = -0.008; face.rotation.y = Math.PI;
@@ -1091,31 +1097,90 @@ function makeBadge() {
   g.position.set(-0.05,0.09,-0.155);
   return g;
 }
-let og = { have:false, on:false };
-try { const d = JSON.parse(localStorage.getItem('critters-og')); if (d) og = { have:!!d.have, on:!!d.on }; } catch (e) {}
-const myBadge = makeBadge();
-body.add(myBadge);
-block(28,0.45,14, 0.9,0.9,0.9, 0x80522f);
-const bigBadge = makeBadge();
-bigBadge.scale.setScalar(3.5);
-bigBadge.position.set(28,1.25,14);
-scene.add(bigBadge);
-const ogTag = sign(27.5,0.55,14, 0.8,0.45, ['OG badge'], 70);
-function ogLabel() {
-  myBadge.visible = og.on;
-  ogTag.draw(['OG badge', og.on ? 'Wearing' : og.have ? 'Touch to wear' : 'FREE'], 70);
-}
-ogLabel();
-let onBadge = false;
-function bundle(time) {
-  bigBadge.rotation.y = Math.PI/2 + Math.sin(time*0.001)*0.6;
-  const hand = hands.find(h => h.source && handTarget(h).add(rig.position).distanceTo(bigBadge.position) < 0.45);
-  if (hand && !onBadge) {
-    og = { have:true, on:!og.on };
-    try { localStorage.setItem('critters-og', JSON.stringify(og)); } catch (e) {}
-    buzz(hand); ogLabel();
+const PACKS = [                       // name, acorn price, badge, hats, position
+  { badge:'OG',    price:0,  hats:[],  name:'OG badge',     x:28, z:14 },
+  { badge:'SWAMP', price:10, hats:[8], name:'Swamp bundle', x:31, z:10.5 },
+  { badge:'SPACE', price:15, hats:[9], name:'Space bundle', x:31, z:14 },
+  { badge:'ROYAL', price:25, hats:[2,7], name:'Royal bundle', x:31, z:17.5 }
+];
+const BADGES = PACKS.map(p => p.badge);
+let claimed = [], badge = '';
+try {
+  const d = JSON.parse(localStorage.getItem('critters-og'));
+  if (d) {
+    claimed = Array.isArray(d.have) ? d.have : d.have ? ['OG'] : [];
+    badge = BADGES.includes(d.on) ? d.on : d.on === true ? 'OG' : '';
   }
-  onBadge = !!hand;
+} catch (e) {}
+let myBadge = null;
+function packLabels() {
+  if (myBadge) body.remove(myBadge);
+  myBadge = badge ? makeBadge(badge) : null;
+  if (myBadge) body.add(myBadge);
+  for (const p of PACKS) p.tag.draw([p.name, badge === p.badge ? 'Wearing' : claimed.includes(p.badge) ? 'Touch to wear'
+    : p.price ? p.price + ' acorns' : 'FREE'], 60);
+}
+for (const p of PACKS) {
+  block(p.x,0.45,p.z, 0.9,0.9,0.9, 0x80522f);
+  p.show = makeBadge(p.badge);
+  p.show.scale.setScalar(3);
+  p.show.position.set(p.x,1.2,p.z);
+  scene.add(p.show);
+  p.hats.forEach((h,i) => {                       // preview of the hats inside
+    const m = hat(h); m.scale.setScalar(1.6); m.position.set(p.x,1.35+i*0.35,p.z); scene.add(m);
+  });
+  p.tag = sign(p.x-0.5,0.55,p.z, 0.85,0.45, [p.name], 60);
+}
+packLabels();
+function bundle(time) {
+  for (const h of hands) {
+    if (!h.source) continue;
+    const at = handTarget(h).add(rig.position);
+    const p = PACKS.find(p => p.show.position.distanceTo(at) < 0.45);
+    if (p && p !== h.pack) {
+      if (!claimed.includes(p.badge)) {
+        if (wallet < p.price) { h.pack = p; continue; }
+        wallet -= p.price;
+        claimed.push(p.badge);
+        p.hats.forEach(i => { if (!owned.includes(i)) owned.push(i); });
+        badge = p.badge;
+        if (p.hats.length) worn = p.hats[0];
+      } else if (badge === p.badge) {
+        badge = '';
+        if (p.hats.includes(worn)) worn = -1;
+      } else {
+        badge = p.badge;
+        if (p.hats.length) worn = p.hats[0];
+      }
+      try { localStorage.setItem('critters-og', JSON.stringify({ have:claimed, on:badge })); } catch (e) {}
+      buzz(h); wear(); save(); shopLabels(); packLabels();
+    }
+    h.pack = p;
+  }
+}
+
+/* ---------- Caves, through the west doorway ---------- */
+const ROCK = 0x4a4650;
+block(-31,-0.5,0, 18,1,20, 0x35323a);
+block(-40.5,3.5,0, 1,7,21, ROCK);
+for (const s of [-1,1]) block(-31,3.5,s*10.5, 18,7,1, ROCK);
+block(-31.2,7.3,0, 17.6,0.6,21, 0x2b2830);                      // roof
+sign(-21.45,5.7,0, 3.5,1, ['CAVES'], 90, Math.PI/2);
+block(-31,2,-3, 1.2,4,6, ROCK); block(-35,2,5, 6,4,1.2, ROCK);   // winding walls
+[[-38,1.2,-7],[-35,2.4,-8],[-32,3.6,-8],[-27,1.5,7],[-30,2.8,8],[-38,3,2]].forEach(([x,y,z]) => block(x,y,z, 2,0.4,2, 0x5a5560));
+for (let i=0;i<22;i++) {                                        // stalactites and stalagmites
+  const x = -24.5-(i*3.7)%15, z = ((i*7.3)%18)-9, h = 0.8+(i%4)*0.4;
+  const up = mesh(new THREE.ConeGeometry(0.3,h,6), ROCK, scene, x,7-h/2,z);
+  up.rotation.x = Math.PI;
+  if (i%2 && Math.abs(z) > 3) mesh(new THREE.ConeGeometry(0.35,h,6), ROCK, scene, x,h/2,z);
+}
+for (let i=0;i<16;i++) {                                        // glowing crystals
+  const x = -24-(i*5.3)%16, z = (i%2 ? 1 : -1)*(9.5-(i%3)*0.3), colour = [0x35e0ff,0xb46bff,0x5dff9a][i%3];
+  for (let k=0;k<3;k++) {
+    const c = mesh(new THREE.ConeGeometry(0.12,0.6+k*0.2,5), colour, scene, x+(k-1)*0.2, 0.3+(i%4)*0.9, z);
+    c.material.emissive.setHex(colour);
+    c.rotation.z = (k-1)*-0.4;
+  }
 }
 
 /* ---------- Loop and VR button ---------- */
