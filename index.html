@@ -547,6 +547,7 @@ const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'DEL'].map((n,i) =>
     show();
   }));
 keys.push(...letters);
+keys.push(key('OWNER', -0.2,0.07, 0.3, () => ownerButton()));
 
 let code = '', peer = null, hostLink = null, session = 0, lastSend = 0;
 const links = new Map(), others = new Map(), states = new Map();
@@ -554,11 +555,59 @@ let status = 'Type 4-6 numbers', note = '';
 function show(text) {
   if (text) status = text;
   letters.forEach(k => k.m.visible = mode === 'NAME');
-  screen.draw(mode === 'NAME' ? ['NAME: ' + draft, note || 'Press JOIN to save']
+  screen.draw(mode === 'OWNER' ? ['OWNER CODE: ' + '*'.repeat(ownerCode.length), note || 'Type it, then press JOIN']
+    : mode === 'NAME' ? ['NAME: ' + draft, note || 'Press JOIN to save']
     : mode === 'COLOUR' ? ['COLOUR: ' + colour, 'Type 3 numbers: red green blue']
     : ['CODE: ' + (code || '----'), status], 36, '#1d261a');
 }
+/* ---------- Owner outfit: unlocked by a secret code (only its fingerprint is stored here) ---------- */
+const OWNER_HASH = '83bf25e0b56bab01ac44ecd0d9b6a647aa4b588aeffe4aececdc66843e446bfb';
+let ownerCode = '', ownerOk = false, ownerOn = false, myOutfit = null;
+async function fingerprint(text) {
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('backyard-critters-owner:' + text));
+  return [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2,'0')).join('');
+}
+function ownerHead() {                  // floating golden star crown
+  const g = new THREE.Group(); g.name = 'outfit';
+  mesh(new THREE.TorusGeometry(0.16,0.02,8,28), 0xffc928, g, 0,0.43,0).rotation.x = 1.57;
+  for (let i=0;i<8;i++) {
+    const a = i*0.785;
+    mesh(new THREE.ConeGeometry(0.028,0.11,6), 0xffc928, g, Math.cos(a)*0.16,0.5,Math.sin(a)*0.16);
+    ball(0.018, i%2 ? 0xe0245e : 0x35e0ff, g, Math.cos(a)*0.16,0.57,Math.sin(a)*0.16);
+  }
+  return g;
+}
+function ownerBody() {                  // purple and gold royal cape
+  const g = new THREE.Group(); g.name = 'outfit';
+  mesh(new THREE.CylinderGeometry(0.13,0.27,0.52,18,1,true,-1.3,2.6), 0x5b1f8f, g, 0,-0.05,0).material.side = THREE.DoubleSide;
+  mesh(new THREE.TorusGeometry(0.12,0.03,8,24), 0xffc928, g, 0,0.2,0).rotation.x = 1.57;
+  for (const x of [-0.13,0.13]) ball(0.065, 0xffc928, g, x,0.18,0).scale.y = 0.6;
+  ball(0.035, 0xe0245e, g, 0,0.19,-0.14);
+  return g;
+}
+function wearOutfit(on) {
+  ownerOn = on && ownerOk;
+  if (myOutfit) { face.remove(myOutfit[0]); body.remove(myOutfit[1]); myOutfit = null; }
+  if (ownerOn) { myOutfit = [ownerHead(), ownerBody()]; face.add(myOutfit[0]); body.add(myOutfit[1]); }
+}
+async function unlock(text, quiet) {
+  if (await fingerprint(text) !== OWNER_HASH) { if (!quiet) { note = 'Wrong code'; show(); } return; }
+  ownerOk = true;
+  try { localStorage.setItem('critters-owner', text); } catch (e) {}
+  wearOutfit(true);
+  if (!quiet) { note = 'Welcome, owner!'; show(); }
+}
+function ownerButton() {
+  if (ownerOk) return wearOutfit(!ownerOn);      // press again to take it off or put it on
+  mode = 'OWNER'; ownerCode = ''; note = ''; show();
+}
 function number(n) {
+  if (mode === 'OWNER') {
+    if (n === 'JOIN') { unlock(ownerCode); ownerCode = ''; return; }
+    note = '';
+    ownerCode = n === 'DEL' ? ownerCode.slice(0,-1) : (ownerCode + n).slice(0,10);
+    return show();
+  }
   if (mode === 'COLOUR') {
     if (n === 'JOIN') return;
     colour = n === 'DEL' ? colour.slice(0,-1) : ((colour.length === 3 ? '' : colour) + n);
@@ -656,7 +705,7 @@ function pressKeys() {
 function avatar() {
   const g = new THREE.Group();
   const head = face.clone(); head.visible = true;
-  head.children.filter(c => c.name === 'hat').forEach(c => head.remove(c));
+  head.children.filter(c => c.name === 'hat' || c.name === 'outfit').forEach(c => head.remove(c));
   head.traverse(o => { if (o.material) o.material = o.material.clone(); });
   const body = makeBody();
   g.add(head, body);
@@ -698,6 +747,10 @@ function network(time) {
       if (a.badge) a.body.add(a.badge);
       a.pin = pin;
     }
+    if ((s.w === true) !== !!a.outfit) {
+      if (a.outfit) { a.head.remove(a.outfit[0]); a.body.remove(a.outfit[1]); a.outfit = null; }
+      else { a.outfit = [ownerHead(), ownerBody()]; a.head.add(a.outfit[0]); a.body.add(a.outfit[1]); }
+    }
     a.tag.sprite.position.fromArray(s.p).y += 0.5;
     const style = Number.isInteger(s.h) && s.h >= 0 && s.h < 14 ? s.h : -1;
     if (a.style !== style) {
@@ -733,7 +786,7 @@ function network(time) {
   const me = {
     p: head.clone().applyQuaternion(rig.quaternion).add(rig.position).toArray(),
     q: rig.quaternion.clone().multiply(face.quaternion).toArray(),
-    l: hand(-1), r: hand(1), h: worn, n: myName, c: colour, o: badge,
+    l: hand(-1), r: hand(1), h: worn, n: myName, c: colour, o: badge, w: ownerOn,
     lq: turn(-1), rq: turn(1),
     lf: fingers(-1), rf: fingers(1)
   };
@@ -1301,6 +1354,8 @@ for (let i=0;i<16;i++) {                                        // glowing cryst
     c.rotation.z = (k-1)*-0.4;
   }
 }
+
+try { const saved = localStorage.getItem('critters-owner'); if (saved) unlock(saved, true); } catch (e) {}
 
 /* ---------- Loop and VR button ---------- */
 let last = 0;
