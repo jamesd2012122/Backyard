@@ -432,7 +432,7 @@ function collide(p, r) {
 const ARM = 1.15;
 const JUMP = 1.1;
 const MAX_SPEED = 6.5;
-const HAND = 0.06, SLIDE = 0.03, UNSTICK = 1, HISTORY = 8, MIN_SPEED = 0.4;
+const HAND = 0.06, SLIDE = 0.2, UNSTICK = 1, HISTORY = 8, MIN_SPEED = 0.4;
 const velocity = V(), history = [], head = V();
 const menu = { fly:false, platforms:false, low:false, size:0, boost:false };
 let wasHolding = false, turned = false;
@@ -453,16 +453,18 @@ function snapTurn(angle) {
 
 /* Gorilla Tag-style locomotion: hands stick where they touch, you move the opposite way,
    gravity never stops, and letting go launches you with your recent average speed. */
-function sweepHand(from, to) {                 // first surface between two hand positions
+const gripping = h => !!(h.source.gamepad && h.source.gamepad.buttons[1] && h.source.gamepad.buttons[1].value > 0.5);
+function sweepHand(from, to, grip) {                 // first surface between two hand positions
   const steps = Math.max(1, Math.ceil(from.distanceTo(to)/0.04));
   for (let i=1; i<=steps; i++) {
     const p = from.clone().lerp(to, i/steps), n = collide(p, HAND);
     if (!n) continue;
+    const slip = !!n.slip || (n.y < 0.7 && !grip);      // walls only hold while you squeeze grip
     const rest = to.clone().sub(p);
     rest.addScaledVector(n, -rest.dot(n));     // what is left of the swing, along the surface
-    p.addScaledVector(rest, n.slip ? 1 : SLIDE);
+    p.addScaledVector(rest, slip ? 1 : SLIDE);
     collide(p, HAND);
-    return { p, n, slip:!!n.slip };
+    return { p, n, slip };
   }
   return null;
 }
@@ -477,7 +479,7 @@ function move(dt) {
     if (!h.source) { h.anchor = h.last = null; h.touch = false; continue; }
     const now = handTarget(h).add(rig.position);
     if (!h.last) { h.last = now.clone(); h.touch = false; }
-    const hit = sweepHand(h.last, now.clone().add(sink));
+    const hit = sweepHand(h.last, now.clone().add(sink), gripping(h));
     let step = null;
     if (hit && !hit.slip) {
       step = (h.touch ? h.last : hit.p).clone().sub(now);
@@ -494,7 +496,7 @@ function move(dt) {
   for (const h of hands) {
     if (!h.source) continue;
     const now = handTarget(h).add(rig.position);
-    const hit = sweepHand(h.last, now);
+    const hit = sweepHand(h.last, now, gripping(h));
     const touching = !!hit && !hit.slip && now.distanceTo(hit.p) < UNSTICK;
     if (touching) {                             // one tap per real slap, not one per tremor
       if (performance.now() - (h.touched || 0) > 150) { buzz(h); if (audio) hiss(700,0.15,0.06); }
@@ -502,7 +504,7 @@ function move(dt) {
     }
     h.last = touching || (hit && hit.slip) ? hit.p : now;
     h.touch = touching;
-    h.anchor = touching ? h.last : null;
+    h.anchor = hit ? h.last : null;          // the paw still rests on the surface
     if (touching) { h.normal.copy(hit.n); holding = true; }
   }
 
