@@ -206,6 +206,51 @@ for (const [x,y,z,w,tilt] of [[-13.6,1.9,5.8,2.2,0.5],[-8.3,2.1,5.8,2,-0.35],[-1
 mesh(new THREE.BoxGeometry(1.2,2.2,0.1), 0x3a2e24, scene, -10,1.3,5.6).rotation.set(0,-0.9,0.12);  // hanging door
 ball(0.14, 0xffd27a, scene, -9.6,2.4,5.7).material.emissive.setHex(0xc87a20);            // one lamp still lit
 
+// broken furniture inside
+const AGED = 0x3a2e24, FADED = 0x6e5a48;
+const bit = (x,y,z, w,h,d, c) => mesh(new THREE.BoxGeometry(w,h,d), c, scene, x,y,z);   // scenery, not solid
+block(-12.8,0.95,11, 1.5,0.12,0.9, DARKWOOD).rotation.z = -0.16;                       // table missing a leg
+for (const [x,z,h] of [[-13.4,10.7,0.7],[-13.4,11.3,0.7],[-12.2,11.3,0.45]]) bit(x,0.3+h/2,z, 0.1,h,0.1, AGED);
+bit(-11.9,0.36,10.3, 0.55,0.1,0.1, AGED).rotation.y = 0.7;                             // the snapped leg
+const chair = new THREE.Group();                                                        // tipped-over chair
+for (const [x,y,z,w,h,d] of [[0,0,0,0.5,0.08,0.5],[0,0.35,0.22,0.5,0.6,0.07],[-0.2,-0.25,-0.2,0.07,0.45,0.07],[0.2,-0.25,0.2,0.07,0.45,0.07]])
+  mesh(new THREE.BoxGeometry(w,h,d), FADED, chair, x,y,z);
+chair.position.set(-10.9,0.62,11.6); chair.rotation.set(0.2,0.5,1.45); scene.add(chair);
+block(-14.6,1.3,11.8, 0.4,2,1.4, DARKWOOD).rotation.x = 0.08;                           // leaning bookshelf
+for (let i=0;i<14;i++)                                                                  // spilled books
+  bit(-14+Math.sin(i*5)*0.45, 0.34+(i%3)*0.04, 11.6+Math.cos(i*3)*0.9, 0.28,0.07,0.2,
+    [0x6b2f2a,0x2f4a3a,0x2c3550][i%3]).rotation.y = i*1.3;
+block(-14.6,0.95,8.2, 0.5,1.3,1.6, 0x565e4c); bit(-14.34,0.65,8.2, 0.05,0.6,0.9, 0x0d0906);   // cold fireplace
+bit(-9,0.32,9, 2.2,0.02,1.6, 0x5a2a28).rotation.y = 0.3;                                // torn rug
+mesh(new THREE.CylinderGeometry(0.35,0.35,0.8,10), FADED, scene, -13.9,0.62,6.8).rotation.z = 0.4;  // split barrel
+block(-13.7,3.85,12, 2,0.35,1.2, FADED);                                                // old bed upstairs
+bit(-13.9,4.08,12, 1.3,0.12,1.15, 0x7a7466).rotation.z = 0.08;
+bit(-14.7,4.3,12, 0.12,1,1.25, AGED).rotation.x = 0.2;
+for (const [x,y,z,tilt] of [[-12.4,2.2,12.82,0.3],[-9.6,2,12.82,-0.22]]) {               // crooked pictures
+  bit(x,y,z, 0.7,0.5,0.05, AGED).rotation.z = tilt; bit(x,y,z-0.035, 0.55,0.36,0.02, 0x7a7466).rotation.z = tilt;
+}
+for (const [x,y,z] of [[-14.8,2.9,6.2],[-7.2,2.9,12.8],[-14.8,3,12.8]])                 // cobwebs
+  for (let r=1;r<4;r++) {
+    const web = mesh(new THREE.TorusGeometry(r*0.17,0.004,3,8,1.6), 0xc9ccc4, scene, x,y,z);
+    web.lookAt(-11,1.5,9.5);
+  }
+
+// an old tree bursting up through the floor and the hole in the roof
+const WOODY = 0x32271e;
+block(-8.2,4,10.2, 0.6,8,0.6, WOODY).visible = false;                                   // solid trunk
+const grow = (points, thick) => {
+  for (let i=1;i<points.length;i++) limb(scene, WOODY, V(...points[i-1]), V(...points[i]), thick[i-1], thick[i]);
+};
+grow([[-8.2,0,10.2],[-8.45,2.4,10.35],[-8,4.9,10.05],[-8.3,7.4,10.2],[-7.9,9.2,10]], [0.55,0.4,0.32,0.22,0.1]);
+grow([[-8.4,2.3,10.3],[-6.9,2.5,9.6],[-5.3,3.3,9.3]], [0.24,0.15,0.05]);                // out through a window
+grow([[-8.1,5.6,10.1],[-9.8,6.9,9.4],[-11.2,7.3,8.6]], [0.22,0.13,0.04]);
+grow([[-8.2,6.8,10.2],[-6.6,7.9,11.2],[-5.8,9,11]], [0.18,0.1,0.03]);
+grow([[-8.3,7.4,10.2],[-9.3,8.8,11],[-9.2,9.9,11.8]], [0.14,0.08,0.03]);
+for (let i=0;i<4;i++) grow([[-8.2,0.8,10.2],[-8.2+Math.cos(i*1.6+0.5)*1.4,0.3,10.2+Math.sin(i*1.6+0.5)*1.4]], [0.22,0.07]);
+for (const [x,y,z] of [[-5.5,2.8,9.3],[-10.8,6.7,8.7],[-6,8.4,11],[-9.2,9.4,11.8],[-7.9,8.6,10]])
+  mesh(new THREE.ConeGeometry(0.15,1.1,5), 0x5d6b3e, scene, x,y,z).rotation.x = Math.PI;  // hanging moss
+block(-9.5,6.6,9.6, 1.4,0.25,0.5, WOODY);                                               // a branch to perch on
+
 // fallen logs, stumps and mossy rocks
 block(3,0.35,-10, 5,0.7,0.8, 0x3a2e24); block(-15,0.35,-9, 0.8,0.7,5, 0x3a2e24);
 for (let i=0;i<4;i++) block(4+i*1.5,0.3+i*0.35,11, 0.9,0.6+i*0.7,0.9, 0x453c31);
@@ -577,6 +622,7 @@ function ownerHead() {                  // floating golden star crown
     mesh(new THREE.ConeGeometry(0.028,0.11,6), 0xffc928, g, Math.cos(a)*0.16,0.5,Math.sin(a)*0.16);
     ball(0.018, i%2 ? 0xe0245e : 0x35e0ff, g, Math.cos(a)*0.16,0.57,Math.sin(a)*0.16);
   }
+  g.add(roleTag('OWNER', '#a8740a', 0.94));
   return g;
 }
 function ownerBody() {                  // purple and gold royal cape
@@ -589,8 +635,39 @@ function ownerBody() {                  // purple and gold royal cape
 }
 function wearOutfit(on) {
   ownerOn = on && ownerOk;
+  dressMe();
+}
+let modOn = false;
+function roleTag(text, colour, y) {
+  const l = label(256,80);
+  l.draw([text], 48, colour);
+  const t = new THREE.Sprite(new THREE.SpriteMaterial({ map:l.mat.map }));
+  t.scale.set(0.5,0.156,1);
+  t.position.y = y;
+  return t;
+}
+function modHead() {                    // blue cap with a radio mic
+  const g = new THREE.Group(); g.name = 'outfit';
+  ball(0.13, 0x1f5fd1, g, 0,0.14,0).scale.y = 0.55;
+  mesh(new THREE.BoxGeometry(0.16,0.015,0.1), 0x1f5fd1, g, 0,0.16,-0.15);
+  ball(0.02, 0xffffff, g, 0,0.19,-0.115);
+  mesh(new THREE.BoxGeometry(0.012,0.012,0.16), 0x222222, g, 0.19,-0.04,-0.09);
+  ball(0.025, 0x222222, g, 0.19,-0.04,-0.17);
+  g.add(roleTag('MODERATOR', '#1f5fd1', 0.75));
+  return g;
+}
+function modBody() {                    // blue vest with a silver star
+  const g = new THREE.Group(); g.name = 'outfit';
+  mesh(new THREE.CylinderGeometry(0.12,0.17,0.28,18,1,true), 0x1f5fd1, g, 0,0.04,0).material.side = THREE.DoubleSide;
+  mesh(new THREE.TorusGeometry(0.155,0.014,8,24), 0xdfe6ff, g, 0,-0.08,0).rotation.x = 1.57;
+  mesh(new THREE.CylinderGeometry(0.035,0.035,0.012,5), 0xdfe6ff, g, 0.06,0.1,-0.155).rotation.x = 1.57;
+  return g;
+}
+const OUTFITS = { owner:() => [ownerHead(), ownerBody()], mod:() => [modHead(), modBody()] };
+function dressMe() {                    // the owner outfit wins if both are on
   if (myOutfit) { face.remove(myOutfit[0]); body.remove(myOutfit[1]); myOutfit = null; }
-  if (ownerOn) { myOutfit = [ownerHead(), ownerBody()]; face.add(myOutfit[0]); body.add(myOutfit[1]); }
+  const role = ownerOn ? 'owner' : modOn ? 'mod' : '';
+  if (role) { myOutfit = OUTFITS[role](); face.add(myOutfit[0]); body.add(myOutfit[1]); }
 }
 async function unlock(text, quiet) {
   if (await fingerprint(text) !== OWNER_HASH) { if (!quiet) { note = 'Wrong code'; show(); } return; }
@@ -755,9 +832,11 @@ function network(time) {
       if (a.badge) a.body.add(a.badge);
       a.pin = pin;
     }
-    if ((s.w === true) !== !!a.outfit) {
+    const role = s.w === true ? 'owner' : s.m === true ? 'mod' : '';
+    if (role !== (a.role || '')) {
       if (a.outfit) { a.head.remove(a.outfit[0]); a.body.remove(a.outfit[1]); a.outfit = null; }
-      else { a.outfit = [ownerHead(), ownerBody()]; a.head.add(a.outfit[0]); a.body.add(a.outfit[1]); }
+      if (role) { a.outfit = OUTFITS[role](); a.head.add(a.outfit[0]); a.body.add(a.outfit[1]); }
+      a.role = role;
     }
     a.tag.sprite.position.fromArray(s.p).y += s.w === true ? 0.74 : 0.55;
     const style = Number.isInteger(s.h) && s.h >= 0 && s.h < 14 ? s.h : -1;
@@ -794,7 +873,7 @@ function network(time) {
   const me = {
     p: head.clone().applyQuaternion(rig.quaternion).add(rig.position).toArray(),
     q: rig.quaternion.clone().multiply(face.quaternion).toArray(),
-    l: hand(-1), r: hand(1), h: worn, n: myName, c: colour, o: badge, w: ownerOn,
+    l: hand(-1), r: hand(1), h: worn, n: myName, c: colour, o: badge, w: ownerOn, m: modOn,
     lq: turn(-1), rq: turn(1),
     lf: fingers(-1), rf: fingers(1)
   };
@@ -1390,6 +1469,7 @@ async function enterModRoom(text) {
   const got = [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2,'0')).join('');
   if (got !== MOD_HASH) { note = 'Wrong code'; show(); return; }
   note = 'Welcome, moderator!'; show();
+  modOn = true; dressMe();
   teleport(0,40);
 }
 block(0,-0.5,40, 12,1,12, 0x23203a);
@@ -1418,11 +1498,20 @@ exitSign.draw(['EXIT - touch me'], 56, '#8f1f3a');
 const exitMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.4,0.44), exitSign.mat);
 exitMesh.position.set(0,0.9,34.03);
 scene.add(exitMesh);
+const vest = label(512,160);
+vest.draw(['MOD OUTFIT on / off'], 48, '#1f5fd1');
+const vestMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.4,0.44), vest.mat);
+vestMesh.position.set(-2.2,0.9,34.03);
+scene.add(vestMesh);
+let onVest = false;
 function modRoom(time) {
   if (rig.position.z < 30) return;
   disco.rotation.y = time*0.0008;
   orbs.forEach((o,i) => { const a = time*0.001 + i*1.047; o.position.set(Math.cos(a)*2.5, 4+Math.sin(a*2)*0.5, 40+Math.sin(a)*2.5); });
   if (hands.some(h => h.source && handTarget(h).add(rig.position).distanceTo(exitMesh.position) < 0.5)) teleport(0,0);
+  const touch = hands.some(h => h.source && handTarget(h).add(rig.position).distanceTo(vestMesh.position) < 0.5);
+  if (touch && !onVest) { modOn = !modOn; dressMe(); }
+  onVest = touch;
 }
 
 /* ---------- Loop and VR button ---------- */
