@@ -452,13 +452,14 @@ function move(dt) {
   }
   const push = V();
   let holding = 0;
+  const held = [];
   for (const h of hands) {
     if (!h.source) continue;
     const target = handTarget(h).add(rig.position);
     if (h.anchor) {
       const off = target.clone().sub(h.anchor);
       if (off.length() > 1) { h.anchor = h.last = null; }           // stretched too far
-      else if (off.dot(h.normal) > 0.004) h.anchor = null;          // lifted off
+      else if (off.dot(h.normal) > 0.025) h.anchor = null;          // lifted off
       else {                                                        // ease along the surface so it never glues
         off.addScaledVector(h.normal, -off.dot(h.normal));
         h.anchor.addScaledVector(off, Math.min(1, dt*2.5));
@@ -472,13 +473,22 @@ function move(dt) {
         const p = from.clone().lerp(target, i/steps);
         const n = collide(p, 0.08);
         if (n && n.slip) break;                        // no grip on wall tops
-        if (n) { h.anchor = p; h.normal.copy(n); buzz(h); break; }
+        if (n) { h.anchor = p; h.normal.copy(n); buzz(h); if (audio) hiss(700,0.15,0.06); break; }
       }
     }
     h.last = (h.anchor || target).clone();
-    if (h.anchor) { push.add(h.anchor).sub(target); holding++; }
+    if (h.anchor) { held.push({ h, d:h.anchor.clone().sub(target) }); holding++; }
   }
-  if (holding) rig.position.addScaledVector(push, 1/holding);
+  if (holding) {                         // the hand that moves more counts for more
+    let total = 0;
+    for (const { d } of held) { const w = d.length()+1e-6; push.addScaledVector(d, w); total += w; }
+    push.divideScalar(total);
+    rig.position.add(push);
+    for (const { h, d } of held) {       // let the other hand slide along instead of dragging
+      const rest = push.clone().sub(d);
+      h.anchor.add(rest.addScaledVector(h.normal, -rest.dot(h.normal)));
+    }
+  }
 
   // keep head and body out of walls and floor
   for (const [drop, r] of [[0,0.18],[0.45,0.22]]) {
@@ -760,6 +770,7 @@ function join() {
         if (mine !== session || !msg || !Array.isArray(msg.all)) return;
         states.clear();
         it = msg.it;
+        if (Array.isArray(msg.roundInfo)) roundInfo = msg.roundInfo.slice(0,2).map(t => String(t).slice(0,30));
         marked = new Set(Array.isArray(msg.marked) ? msg.marked : []);
         if (NAMES.hasOwnProperty(msg.gameMode)) gameMode = msg.gameMode;
         if (Array.isArray(msg.clash) && msg.clash.some(([id,n]) => id === guest.id && n === myName)) {
@@ -839,7 +850,7 @@ function network(time) {
       a.role = role;
     }
     a.tag.sprite.position.fromArray(s.p).y += s.w === true ? 0.74 : 0.55;
-    const style = Number.isInteger(s.h) && s.h >= 0 && s.h < 14 ? s.h : -1;
+    const style = Number.isInteger(s.h) && s.h >= 0 && s.h < 15 ? s.h : -1;
     if (a.style !== style) {
       a.head.children.filter(c => c.name === 'hat').forEach(c => a.head.remove(c));
       if (style >= 0) a.head.add(hat(style));
@@ -880,9 +891,10 @@ function network(time) {
   if (hostLink) hostLink.send(me);
   else {
     const all = [['host',me], ...states];
-    referee(all, time);
+    scoreRound(all, time);
+    if (time >= holdUntil) referee(all, time);
     const clash = clashes(all);
-    links.forEach(l => { if (l.open) l.send({ all, it, clash, gameMode, marked:[...marked] }); });
+    links.forEach(l => { if (l.open) l.send({ all, it, clash, roundInfo, gameMode, marked:[...marked] }); });
   }
   showTag();
 }
@@ -902,7 +914,7 @@ function streak(dt) {
   const speed = moved.length()/dt;
   const amount = speed > 12 ? 0 : THREE.MathUtils.clamp((speed-3)/4, 0, 1);   // ignore teleports
   streaks.material.opacity += (amount*0.45 - streaks.material.opacity) * Math.min(1, dt*10);
-  streaks.visible = streaks.material.opacity > 0.01;
+  streaks.visible = prefs.streaks && streaks.material.opacity > 0.01;
   if (speed < 0.5) return;
   const dir = moved.normalize();
   const side = V(0,1,0).cross(dir);
@@ -1002,6 +1014,7 @@ function bounce(time) {
   const touch = [me.clone().setY(me.y-0.45), ...hands.filter(h => h.source).map(h => handTarget(h).add(rig.position))];
   if (!shrooms.some(([x,z]) => touch.some(p => p.y < 1 && Math.hypot(p.x-x, p.z-z) < 0.9))) return;
   velocity.set(velocity.x, 8.5, velocity.z);
+  quest('bounce'); tone(150,600,0.25,0.2);
   rig.position.y += 0.3;
   wasHolding = false; history.length = 0; bounceWait = time + 600;
   hands.forEach(h => { h.anchor = h.last = null; buzz(h); });
@@ -1024,7 +1037,7 @@ function hunt(time) {
   for (const a of acorns) {
     a.rotation.y = time*0.002;
     if (a.visible && points.some(p => p.distanceTo(a.position) < 0.5)) {
-      a.visible = false; got++; wallet++; save(); shopLabels(); began = began || time; hands.forEach(buzz);
+      a.visible = false; got++; wallet++; quest('acorn'); save(); shopLabels(); began = began || time; hands.forEach(buzz);
       if (got === acorns.length) { doneAt = time; best = Math.min(best, time-began); }
     }
   }
@@ -1203,6 +1216,11 @@ function hat(i) {
   } else if (i === 13) {          // devil horns
     for (const x of [-0.09,0.09])
       mesh(new THREE.ConeGeometry(0.04,0.14,10), 0xc8202a, g, x,0.2,-0.04).rotation.z = -x*5;
+  } else if (i === 14) {          // crystal crown: only found in the caves
+    for (let k=0;k<7;k++) {
+      const c = mesh(new THREE.OctahedronGeometry(0.035), 0x35e0ff, g, Math.cos(k*0.9)*0.12,0.21,Math.sin(k*0.9)*0.12);
+      c.scale.y = 2; c.material.emissive.setHex(0x1590aa);
+    }
   }
   return g;
 }
@@ -1216,7 +1234,7 @@ try {
 } catch (e) {}
 const save = () => { try { localStorage.setItem('critters-shop', JSON.stringify({ wallet, owned, worn })); } catch (e) {} };
 const HAT_NAMES = ['Party hat','Top hat','Crown','Shades','Headphones','Cowboy hat','Wizard hat','Halo',
-  'Frog hat','Antennae','Pirate hat','Chef hat','Bunny ears','Devil horns'];
+  'Frog hat','Antennae','Pirate hat','Chef hat','Bunny ears','Devil horns','Crystal crown'];
 const goods = [[0,3,30,-6],[1,6,30,-4.3],[2,12,30,-2.6],[3,5,30,-0.9],[4,8,30,0.8],[5,10,30,2.5],[6,14,30,4.2],[7,20,30,5.9],
   [10,9,26,-6],[11,7,26,-4],[12,11,26,4],[13,13,26,6]].map(([id,price,x,z]) => {
   const name = HAT_NAMES[id];
@@ -1379,7 +1397,7 @@ block(28,2.5,-20.25, 12.5,5,0.5, 0x5b5146);
 sign(21.45,5.7,-14, 4,1, ['COSMETICS'], 66);
 for (const x of [25,31]) for (const z of [-17,-11]) glowBall(0.22, 0xffe9a8, x,4.6,z);
 const closet = [
-  ...HAT_NAMES.map((name,id) => ({ name, id, x:id < 7 ? 29 : 32, z:-18.9 + (id%7)*1.55 })),
+  ...HAT_NAMES.map((name,id) => ({ name, id, x:id < 7 ? 29 : id < 14 ? 32 : 26.5, z:id === 14 ? -15.8 : -18.9 + (id%7)*1.55 })),
   ...PACKS.map((p,i) => ({ name:p.badge + ' badge', pin:p.badge, x:25.5, z:[-19,-17,-11,-9.2][i] }))
 ].map(c => {
   block(c.x,0.4,c.z, 0.7,0.8,0.7, 0x453c31);
@@ -1514,6 +1532,227 @@ function modRoom(time) {
   onVest = touch;
 }
 
+/* ---------- Cave fun: crystal rush, geysers and moving rocks ---------- */
+for (const [x,z] of [[-37,-3],[-26,-7],[-34,8]]) {               // steam geysers: touch to launch
+  shrooms.push([x,z]);                                           // same launch as the mushrooms
+  mesh(new THREE.TorusGeometry(0.8,0.18,8,20), 0x5a5560, scene, x,0.1,z).rotation.x = 1.57;
+  mesh(new THREE.CircleGeometry(0.75,20), 0x9ff3ff, scene, x,0.06,z).rotation.x = -1.57;
+  for (let i=0;i<4;i++) glowBall(0.1+i*0.04, 0xd8fbff, x+Math.sin(i*2)*0.2, 0.4+i*0.45, z+Math.cos(i*2)*0.2);
+}
+const movers = [                                                 // start, travel, speed
+  { at:V(-28,1.2,-4), by:V(-8,1.6,0), speed:0.45 },
+  { at:V(-36,3.2,-5), by:V(0,1.2,9), speed:0.35 }
+].map(m => {
+  m.mesh = block(m.at.x,m.at.y,m.at.z, 1.8,0.35,1.8, 0x6b6478);
+  m.box = solids[solids.length-1];
+  mesh(new THREE.BoxGeometry(1.85,0.06,1.85), 0x35e0ff, m.mesh, 0,-0.18,0).material.emissive.setHex(0x1590aa);
+  return m;
+});
+const GEMS = [[-24.5,1,4],[-33,0.9,-2],[-38,2,-7],[-32,4.4,-8],[-38,3.8,2],[-30,3.6,8],[-35,4.7,5],[-31,4.7,-3],[-39,5.5,8]];
+const gems = GEMS.map(([x,y,z],i) => {
+  const m = mesh(new THREE.OctahedronGeometry(0.22), [0xff4d8d,0x35e0ff,0x5dff9a][i%3], scene, x,y,z);
+  m.material.emissive.copy(m.material.color);
+  return m;
+});
+const rush = sign(-23.5,2.4,-6, 2.6,0.9, ['CRYSTAL RUSH'], 48, Math.PI/2);
+let gemCount = 0, gemStart = 0, gemDone = 0, gemBest = Infinity, rushText = '';
+function caveFun(time) {
+  // moving rocks use the clock, so friends see them in roughly the same place
+  for (const m of movers) {
+    const next = m.at.clone().addScaledVector(m.by, (Math.sin(Date.now()*0.001*m.speed)+1)/2);
+    const move = next.clone().sub(m.mesh.position);
+    if (move.length() < 0.2) {                                   // carry whoever is holding or standing on it
+      const near = m.box.clone().expandByScalar(0.12);
+      hands.forEach(h => { if (h.anchor && near.containsPoint(h.anchor)) h.anchor.add(move); });
+      const me = head.clone().applyQuaternion(rig.quaternion).add(rig.position);
+      me.y -= 0.67;
+      if (near.containsPoint(me)) rig.position.add(move);
+    }
+    m.mesh.position.copy(next);
+    m.box.setFromCenterAndSize(next, V(1.8,0.35,1.8));
+  }
+  const points = [head.clone().applyQuaternion(rig.quaternion).add(rig.position),
+    ...hands.filter(h => h.source).map(h => handTarget(h).add(rig.position))];
+  for (const g of gems) {
+    g.rotation.y = time*0.002;
+    if (g.visible && points.some(p => p.distanceTo(g.position) < 0.55)) {
+      g.visible = false; gemCount++; quest('crystal'); gemStart = gemStart || time; hands.forEach(buzz);
+      if (gemCount === gems.length) {
+        gemDone = time; gemBest = Math.min(gemBest, time-gemStart);
+        wallet += 8; save(); shopLabels();                       // prize for the shop
+      }
+    }
+  }
+  if (gemDone && time-gemDone > 8000) { gemCount = gemStart = gemDone = 0; gems.forEach(g => g.visible = true); }
+  const secs = gemStart ? Math.floor(((gemDone || time)-gemStart)/1000) : 0;
+  const top = gemDone ? 'YOU WON 8 ACORNS!' : 'CRYSTAL RUSH ' + gemCount + '/' + gems.length;
+  const low = secs + 's' + (gemBest < Infinity ? '   best ' + Math.floor(gemBest/1000) + 's' : '');
+  if (top+low !== rushText) { rushText = top+low; rush.draw([top,low], 44); }
+}
+
+/* ---------- Sounds (made in code) ---------- */
+let audio = null, soundWait = 2, lastWallet = null;
+function startAudio() {
+  if (audio) return;
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  audio = new AC();
+  const buf = audio.createBuffer(1, audio.sampleRate*2, audio.sampleRate), d = buf.getChannelData(0);
+  for (let i=0;i<d.length;i++) d[i] = Math.random()*2-1;
+  audio.noise = buf;
+  hiss(400, 0.03, 0);                                        // wind, loops forever
+}
+function hiss(freq, volume, length) {
+  const src = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain();
+  src.buffer = audio.noise; src.loop = !length; f.type = 'lowpass'; f.frequency.value = freq; g.gain.value = volume;
+  src.connect(f).connect(g).connect(audio.destination);
+  src.start(); if (length) src.stop(audio.currentTime+length);
+}
+function tone(from, to, length, volume, delay=0) {
+  if (!audio) return;
+  const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime+delay;
+  o.frequency.setValueAtTime(from,t); o.frequency.exponentialRampToValueAtTime(to,t+length);
+  g.gain.setValueAtTime(volume,t); g.gain.exponentialRampToValueAtTime(0.001,t+length);
+  o.connect(g).connect(audio.destination); o.start(t); o.stop(t+length);
+}
+function sounds(dt) {
+  if (!audio) return;
+  if (lastWallet !== null && wallet > lastWallet) [660,880,1320].forEach((f,i) => tone(f,f,0.12,0.12,i*0.08));
+  lastWallet = wallet;
+  if ((soundWait -= dt) > 0) return;
+  soundWait = 1.5 + Math.random()*4;
+  if (rig.position.x < -22) tone(1500,500,0.09,0.08);        // cave drip
+  else if (rig.position.x < 22 && rig.position.z < 30) [0,0.18].forEach(d => tone(170,90,0.12,0.09,d));  // frog
+}
+
+/* ---------- Voice chat (off until you press MIC) ---------- */
+let mic = null, voicePeer = null;
+const calls = new Map(), seen = new Map(), speakers = [];
+async function toggleMic() {
+  if (mic) { const t = mic.getAudioTracks()[0]; t.enabled = !t.enabled; return; }
+  try { mic = await navigator.mediaDevices.getUserMedia({ audio:{ echoCancellation:true, noiseSuppression:true } }); }
+  catch (e) { show('Microphone was blocked'); }
+}
+function voice(time) {
+  if (peer !== voicePeer) {                                   // joined or left a room
+    voicePeer = peer; calls.clear(); seen.clear();
+    speakers.splice(0).forEach(a => { a.pause(); a.srcObject = null; });
+    if (peer) peer.on('call', call => {
+      if (!states.has(call.peer) && call.peer !== 'backyard-critters-' + code) return;   // players in this room only
+      call.answer();
+      call.on('stream', stream => {
+        const a = new Audio(); a.srcObject = stream; a.play().catch(() => {}); speakers.push(a);
+      });
+    });
+  }
+  if (!peer || !peer.open || !mic) return;
+  states.forEach((s,key) => {
+    const id = key === 'host' ? 'backyard-critters-' + code : key;
+    if (!seen.has(id)) seen.set(id, time);
+    else if (!calls.has(id) && time - seen.get(id) > 2000) calls.set(id, peer.call(id, mic));
+  });
+}
+
+/* ---------- Timed rounds and scoreboard (the host keeps score) ---------- */
+const ROUND = 120000, scores = new Map();
+let roundEnd = 0, holdUntil = 0, lastCount = 0, roundInfo = ['ROUND TIMER','Needs 2 players'], roundMode = '';
+function scoreRound(all, time) {
+  if (all.length < 2 || gameMode === 'CASUAL') { roundEnd = 0; roundInfo = ['ROUND TIMER', gameMode === 'CASUAL' ? 'Off in Casual' : 'Needs 2 players']; return; }
+  if (time < holdUntil) return;                               // showing the winner
+  if (!roundEnd || roundMode !== gameMode) {
+    roundEnd = time+ROUND; roundMode = gameMode; scores.clear(); lastCount = time; resetRound();
+  }
+  const step = time-lastCount; lastCount = time;
+  for (const [id,s] of all) {
+    const caught = gameMode === 'TAG' ? id === it : marked.has(id);
+    const old = scores.get(id) || { bad:0 };
+    scores.set(id, { name:String(s.n).slice(0,12), bad:old.bad + (caught ? step : 0) });
+  }
+  const best = [...scores.values()].sort((a,b) => a.bad-b.bad)[0];
+  if (time >= roundEnd) { roundInfo = ['WINNER: ' + best.name, 'caught for only ' + Math.round(best.bad/1000) + 's']; holdUntil = time+10000; roundEnd = 0; }
+  else roundInfo = ['TIME LEFT ' + Math.ceil((roundEnd-time)/1000) + 's', 'Leader: ' + best.name];
+}
+
+/* ---------- Daily quests: 5 acorns each ---------- */
+const QUESTS = { bounce:['Bounce', 3], crystal:['Crystals', 5], acorn:['Acorns', 10] };
+const today = new Date().toDateString();
+let daily = { day:today };
+try { const d = JSON.parse(localStorage.getItem('critters-daily')); if (d && d.day === today) daily = d; } catch (e) {}
+let questDirty = true;
+function quest(kind) {
+  daily[kind] = (daily[kind] || 0) + 1;
+  if (daily[kind] === QUESTS[kind][1]) { wallet += 5; save(); shopLabels(); }
+  try { localStorage.setItem('critters-daily', JSON.stringify(daily)); } catch (e) {}
+  questDirty = true;
+}
+
+/* ---------- Boards behind your starting spot ---------- */
+const roundBoard = sign(1.45,1.1,2.2, 0.9,0.45, ['ROUND TIMER'], 40, Math.PI);
+const questBoard = sign(1.45,0.55,2.2, 0.9,0.55, ['QUESTS'], 40, Math.PI);
+const TURNS = [30,45,60];
+let prefs = { turn:30, streaks:true };
+try { Object.assign(prefs, JSON.parse(localStorage.getItem('critters-prefs'))); } catch (e) {}
+const settings = [
+  { text:() => 'Turn: ' + prefs.turn, press:() => prefs.turn = TURNS[(TURNS.indexOf(prefs.turn)+1)%3] },
+  { text:() => 'Speed streaks: ' + (prefs.streaks ? 'on' : 'off'), press:() => prefs.streaks = !prefs.streaks },
+  { text:() => 'MIC: ' + (!mic ? 'off' : mic.getAudioTracks()[0].enabled ? 'on' : 'muted'), press:toggleMic }
+].map((b,i) => Object.assign(b, { y:1.0-i*0.2, sign:sign(-0.65,1.0-i*0.2,2.2, 0.75,0.16, [''], 44, Math.PI) }));
+let shownRound = '';
+function boards() {
+  for (const b of settings) if (b.shown !== b.text()) { b.shown = b.text(); b.sign.draw([b.shown], 44); }
+  if (shownRound !== roundInfo.join()) { shownRound = roundInfo.join(); roundBoard.draw(roundInfo, 40); }
+  if (questDirty) {
+    questDirty = false;
+    questBoard.draw(['DAILY QUESTS', ...Object.entries(QUESTS).map(([k,[n,goal]]) => n + ' ' + Math.min(daily[k] || 0, goal) + '/' + goal)], 34);
+  }
+  for (const h of hands) {
+    if (!h.source) continue;
+    const p = handTarget(h).add(rig.position);
+    const b = settings.find(b => Math.abs(p.x+0.65) < 0.38 && Math.abs(p.y-b.y) < 0.09 && Math.abs(p.z-2.2) < 0.1);
+    if (b && b !== h.setting) {
+      b.press(); buzz(h);
+      try { localStorage.setItem('critters-prefs', JSON.stringify(prefs)); } catch (e) {}
+    }
+    h.setting = b;
+  }
+}
+
+/* ---------- Parkour: touch the rings in order ---------- */
+const rings2 = [[4,1.4,11],[8.5,3.7,11],[-6.2,2.1,9.4],[-6.2,3.9,12.2],[-12,6.9,11],[-9,1,2]].map(([x,y,z]) => {
+  const m = mesh(new THREE.TorusGeometry(0.45,0.05,8,24), 0xffd23f, scene, x,y,z);
+  m.rotation.y = Math.PI/2;
+  return m;
+});
+const parkourSign = sign(2.8,1.6,11, 1.6,0.6, ['PARKOUR'], 40);
+let ringAt = 0, runStart = 0, runBest = Infinity, runText = '';
+function parkour(time, points) {
+  if (points.some(p => p.distanceTo(rings2[ringAt].position) < 0.6)) {
+    if (ringAt === 0) runStart = time;
+    tone(500+ringAt*120, 900+ringAt*120, 0.15, 0.15);
+    if (++ringAt === rings2.length) { ringAt = 0; runBest = Math.min(runBest, time-runStart); wallet += 3; save(); shopLabels(); }
+  }
+  rings2.forEach((r,i) => r.material.emissive.setHex(i === ringAt ? 0xb08000 : 0));
+  const text = 'Ring ' + (ringAt+1) + '/' + rings2.length + (runBest < Infinity ? '  best ' + (runBest/1000).toFixed(1) + 's' : '');
+  if (text !== runText) { runText = text; parkourSign.draw(['PARKOUR', text], 40); }
+}
+
+/* ---------- Cave secret: one rock wall is not really there ---------- */
+block(-36,2,8.5, 0.6,4,3, 0x4a4650);                          // side of the hidden tunnel
+mesh(new THREE.BoxGeometry(3.6,4,0.3), 0x4a4650, scene, -37.9,2,7);   // fake wall: walk through it
+const secret = hat(14);
+secret.scale.setScalar(2.5); secret.position.set(-38.5,0.6,9);
+scene.add(secret);
+function extras(dt, time) {
+  const points = [head.clone().applyQuaternion(rig.quaternion).add(rig.position),
+    ...hands.filter(h => h.source).map(h => handTarget(h).add(rig.position))];
+  secret.rotation.y = time*0.001;
+  if (!owned.includes(14) && points.some(p => p.distanceTo(V(-38.5,1,9)) < 0.7)) {
+    owned.push(14); worn = 14; wear(); save(); shopLabels();
+    [523,659,784,1046].forEach((f,i) => tone(f,f,0.25,0.15,i*0.15));
+  }
+  parkour(time, points); sounds(dt); voice(time); boards();
+}
+
 /* ---------- Loop and VR button ---------- */
 let last = 0;
 let lastError = '';
@@ -1535,7 +1774,7 @@ function tick(time, frame) {
       head.copy(pose.transform.position);
       const pad = hands.find(h => h.side === 1 && h.source && h.source.gamepad);
       const x = pad ? pad.source.gamepad.axes[2] || 0 : 0;
-      if (Math.abs(x) > 0.7 && !turned) { snapTurn(-Math.sign(x)*Math.PI/6); turned = true; }
+      if (Math.abs(x) > 0.7 && !turned) { snapTurn(-Math.sign(x)*THREE.MathUtils.degToRad(prefs.turn)); turned = true; }
       if (Math.abs(x) < 0.3) turned = false;
       if (isFrozen()) velocity.set(0,0,0);   // frozen players stay put
       else { move(dt/2); move(dt/2); }       // two steps so fast hands don't pass through things
@@ -1552,6 +1791,8 @@ function tick(time, frame) {
       wardrobe(time);
       nameTag();
       modRoom(time);
+      caveFun(time);
+      extras(dt, time);
       space.position.copy(rig.position);
       skyBall.position.copy(rig.position);
       modeBoard();
@@ -1578,6 +1819,7 @@ if (navigator.xr) {
     go.disabled = false;
     go.textContent = 'Enter VR';
     go.onclick = async () => {
+      startAudio();
       const session = await navigator.xr.requestSession('immersive-vr');
       camera.position.set(0,0,0);
       camera.quaternion.identity();
