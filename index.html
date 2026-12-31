@@ -112,15 +112,29 @@ Object.assign(block(0,-0.5,0, 44,1,44, 0x4d3b27).material, { roughness:0.55 }); 
 
 // tall brick walls with slippery capstones
 const bricks = document.createElement('canvas');
-bricks.width = 128; bricks.height = 64;
+bricks.width = 128; bricks.height = 256;                   // old wooden planks
 const bc = bricks.getContext('2d');
-bc.fillStyle = '#d8cfc0'; bc.fillRect(0,0,128,64);          // mortar
-bc.fillStyle = '#a8452f';
-bc.fillRect(3,3,122,26); bc.fillRect(0,35,61,26); bc.fillRect(67,35,61,26);
+['#5c4633','#4d3a2a','#66503a','#473628'].forEach((shade,i) => {
+  const x = i*32;
+  bc.fillStyle = shade; bc.fillRect(x,0,32,256);
+  for (let k=0;k<26;k++) {                                  // wood grain and cracks
+    bc.fillStyle = k%5 ? 'rgba(30,20,12,0.35)' : 'rgba(170,150,120,0.25)';
+    bc.fillRect(x+2+Math.random()*27, Math.random()*256, 1+Math.random(), 12+Math.random()*60);
+  }
+  bc.fillStyle = '#1c140e';
+  bc.fillRect(x,0,2,256);                                   // gap between planks
+  const end = (i*67+30)%240;
+  bc.fillRect(x,end,32,3);                                  // broken board end
+  for (const y of [end-8, end+9]) { bc.fillRect(x+7,y,3,3); bc.fillRect(x+23,y,3,3); }  // nails
+});
+for (let k=0;k<160;k++) {                                   // moss creeping over the wood
+  bc.fillStyle = 'rgba(82,105,52,0.45)';
+  bc.fillRect(Math.random()*128, 256-Math.random()*Math.random()*90, 4, 4);
+}
 function wall(x,z,w,d,from=0) {
   const t = new THREE.CanvasTexture(bricks), h = 12-from;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(Math.max(w,d), h*2);
+  t.repeat.set(Math.max(w,d), h/3);
   const m = block(x,from+h/2,z, w,h,d, 0xffffff).material;
   m.map = m.bumpMap = t;
   m.bumpScale = 0.05;
