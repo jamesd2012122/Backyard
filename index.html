@@ -334,9 +334,9 @@ scene.add(mirror);
 const reflect = mirror.onBeforeRender;
 mirror.onBeforeRender = (...args) => {
   if (rig.position.distanceTo(mirror.position) > 6) return;   // saves a lot of work
-  face.visible = body.visible;
+  face.visible = myTag.sprite.visible = body.visible;
   reflect(...args);
-  face.visible = false;
+  face.visible = myTag.sprite.visible = false;
 };
 
 const hands = [0,1].map(i => {
@@ -402,7 +402,7 @@ function snapTurn(angle) {
 function move(dt) {
   const start = rig.position.clone();
   if (!wasHolding) {
-    velocity.y -= 9.8*dt;
+    velocity.y -= (rig.position.z > 30 ? 3.5 : 9.8)*dt;     // low gravity in the mod room
     rig.position.addScaledVector(velocity, dt);
   }
   const push = V();
@@ -464,7 +464,7 @@ function move(dt) {
     history.length = 0;
   }
   wasHolding = holding > 0;
-  if (rig.position.y < -8 || rig.position.x < -42 || rig.position.x > 36 || Math.abs(rig.position.z) > 24) { rig.position.set(0,1,0); velocity.set(0,0,0); hands.forEach(h => h.anchor = h.last = null); }
+  if (rig.position.y < -8 || rig.position.x < -42 || rig.position.x > 36 || rig.position.z < -24 || (rig.position.z > 24 && rig.position.z < 33) || rig.position.z > 47) { rig.position.set(0,1,0); velocity.set(0,0,0); hands.forEach(h => h.anchor = h.last = null); }
 }
 
 function drawPlayer() {
@@ -547,7 +547,8 @@ const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'DEL'].map((n,i) =>
     show();
   }));
 keys.push(...letters);
-keys.push(key('OWNER', -0.2,0.07, 0.3, () => ownerButton()));
+keys.push(key('OWNER', -0.36,0.07, 0.3, () => ownerButton()));
+keys.push(key('MOD', -0.04,0.07, 0.3, () => { mode = 'MOD'; modCode = ''; note = ''; show(); }));
 
 let code = '', peer = null, hostLink = null, session = 0, lastSend = 0;
 const links = new Map(), others = new Map(), states = new Map();
@@ -555,7 +556,8 @@ let status = 'Type 4-6 numbers', note = '';
 function show(text) {
   if (text) status = text;
   letters.forEach(k => k.m.visible = mode === 'NAME');
-  screen.draw(mode === 'OWNER' ? ['OWNER CODE: ' + '*'.repeat(ownerCode.length), note || 'Type it, then press JOIN']
+  screen.draw(mode === 'MOD' ? ['MOD CODE: ' + '*'.repeat(modCode.length), note || 'Type it, then press JOIN']
+    : mode === 'OWNER' ? ['OWNER CODE: ' + '*'.repeat(ownerCode.length), note || 'Type it, then press JOIN']
     : mode === 'NAME' ? ['NAME: ' + draft, note || 'Press JOIN to save']
     : mode === 'COLOUR' ? ['COLOUR: ' + colour, 'Type 3 numbers: red green blue']
     : ['CODE: ' + (code || '----'), status], 36, '#1d261a');
@@ -602,6 +604,12 @@ function ownerButton() {
   mode = 'OWNER'; ownerCode = ''; note = ''; show();
 }
 function number(n) {
+  if (mode === 'MOD') {
+    if (n === 'JOIN') { enterModRoom(modCode); modCode = ''; return; }
+    note = '';
+    modCode = n === 'DEL' ? modCode.slice(0,-1) : (modCode + n).slice(0,8);
+    return show();
+  }
   if (mode === 'OWNER') {
     if (n === 'JOIN') { unlock(ownerCode); ownerCode = ''; return; }
     note = '';
@@ -712,7 +720,7 @@ function avatar() {
   const a = { g, head, body, l:paw(g), r:paw(g), armL:makeArm(g), armR:makeArm(g) };
   const tag = label(256,64);
   tag.sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map:tag.mat.map }));
-  tag.sprite.scale.set(0.6,0.15,1);
+  tag.sprite.scale.set(0.7,0.175,1);
   g.add(tag.sprite);
   a.tag = tag;
   scene.add(g);
@@ -751,7 +759,7 @@ function network(time) {
       if (a.outfit) { a.head.remove(a.outfit[0]); a.body.remove(a.outfit[1]); a.outfit = null; }
       else { a.outfit = [ownerHead(), ownerBody()]; a.head.add(a.outfit[0]); a.body.add(a.outfit[1]); }
     }
-    a.tag.sprite.position.fromArray(s.p).y += 0.5;
+    a.tag.sprite.position.fromArray(s.p).y += s.w === true ? 0.74 : 0.55;
     const style = Number.isInteger(s.h) && s.h >= 0 && s.h < 14 ? s.h : -1;
     if (a.style !== style) {
       a.head.children.filter(c => c.name === 'hat').forEach(c => a.head.remove(c));
@@ -971,7 +979,7 @@ function referee(all, time) {           // the host runs this; all: [id, state] 
   if (all.length < 2 || gameMode === 'CASUAL') return resetRound();
   const ids = new Set(all.map(([id]) => id));
   marked.forEach(id => { if (!ids.has(id)) marked.delete(id); });
-  const inForest = all.filter(([,s]) => s.p[0] < 22);    // shop and bundles are safe
+  const inForest = all.filter(([,s]) => s.p[0] < 22 && s.p[2] < 30);    // shop and bundles are safe
 
   if (gameMode === 'INFECT') {
     if (restartAt && time > restartAt) resetRound();
@@ -1357,6 +1365,66 @@ for (let i=0;i<16;i++) {                                        // glowing cryst
 
 try { const saved = localStorage.getItem('critters-owner'); if (saved) unlock(saved, true); } catch (e) {}
 
+/* ---------- My name tag (seen in the mirror, like my head) ---------- */
+block(28,5.2,-14.25, 12.5,0.4,12.5, 0x453c31);              // roof over the cosmetics room
+const myTag = label(256,64);
+myTag.sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map:myTag.mat.map }));
+myTag.sprite.scale.set(0.7,0.175,1);
+myTag.sprite.visible = false;
+rig.add(myTag.sprite);
+let tagText = '';
+function nameTag() {
+  if (tagText !== myName) { tagText = myName; myTag.draw([myName], 40); }
+  myTag.sprite.position.copy(head).y += ownerOn ? 0.74 : 0.55;
+}
+
+/* ---------- Moderator room: sealed, reached only with the code ---------- */
+const MOD_HASH = 'd9867bc69e138a430c4d8914a08fecb14165e957cfd2ffa002fee79dcf3ecd98';
+var modCode = '';
+function teleport(x,z) {
+  rig.position.set(x,1,z); velocity.set(0,0,0); history.length = 0; wasHolding = false;
+  hands.forEach(h => h.anchor = h.last = null);
+}
+async function enterModRoom(text) {
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('backyard-critters-mod:' + text));
+  const got = [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2,'0')).join('');
+  if (got !== MOD_HASH) { note = 'Wrong code'; show(); return; }
+  note = 'Welcome, moderator!'; show();
+  teleport(0,40);
+}
+block(0,-0.5,40, 12,1,12, 0x23203a);
+block(0,6.25,40, 12,0.5,12, 0x23203a);
+for (const s of [-1,1]) { block(s*6.25,3,40, 0.5,6,12, 0x3b2a66); block(0,3,40+s*6.25, 13,6,0.5, 0x3b2a66); }
+const RAINBOW = [0xff4d6d,0xff9f1c,0xffe14d,0x52d66b,0x35b7ff,0xb46bff];
+for (let i=0;i<64;i++) {                                     // dance floor
+  const tile = mesh(new THREE.BoxGeometry(0.9,0.02,0.9), RAINBOW[(i*5+(i>>3))%6], scene, -3.5+(i%8), 0.011, 36.5+(i>>3));
+  tile.material.emissive.setHex(tile.material.color.getHex()).multiplyScalar(0.35);
+}
+const disco = mesh(new THREE.IcosahedronGeometry(0.6,1), 0xdfe6ff, scene, 0,4.6,40);
+Object.assign(disco.material, { flatShading:true, metalness:1, roughness:0.15 });
+const orbs = RAINBOW.map(c => glowBall(0.14, c, 0,4,40));
+block(0,0.5,44.6, 1.6,1,1.2, 0xffc928);                      // golden throne
+block(0,1.7,45.3, 1.6,2.4,0.3, 0xffc928);
+for (const s of [-1,1]) { block(s*0.95,1.1,44.6, 0.3,0.6,1.2, 0xffc928); glowBall(0.2, 0xe0245e, s*0.8,3.1,45.3); }
+glowBall(0.55, 0xffc400, 3.8,1.6,43.8).scale.y = 1.3;        // giant golden acorn
+block(3.8,0.45,43.8, 1,0.9,1, 0x3b2a66);
+for (const x of [-4,4]) {                                    // trampolines and high ledges
+  shrooms.push([x,37]);
+  mesh(new THREE.SphereGeometry(0.9,16,8,0,6.29,0,1.57), 0x35b7ff, scene, x,0.1,37).scale.y = 0.45;
+  block(x,3.3,41, 2.2,0.3,2.2, 0x52d66b);
+}
+const exitSign = label(512,160);
+exitSign.draw(['EXIT - touch me'], 56, '#8f1f3a');
+const exitMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.4,0.44), exitSign.mat);
+exitMesh.position.set(0,0.9,34.03);
+scene.add(exitMesh);
+function modRoom(time) {
+  if (rig.position.z < 30) return;
+  disco.rotation.y = time*0.0008;
+  orbs.forEach((o,i) => { const a = time*0.001 + i*1.047; o.position.set(Math.cos(a)*2.5, 4+Math.sin(a*2)*0.5, 40+Math.sin(a)*2.5); });
+  if (hands.some(h => h.source && handTarget(h).add(rig.position).distanceTo(exitMesh.position) < 0.5)) teleport(0,0);
+}
+
 /* ---------- Loop and VR button ---------- */
 let last = 0;
 let lastError = '';
@@ -1393,6 +1461,8 @@ function tick(time, frame) {
       shop(time);
       bundle(time);
       wardrobe(time);
+      nameTag();
+      modRoom(time);
       space.position.copy(rig.position);
       skyBall.position.copy(rig.position);
       modeBoard();
