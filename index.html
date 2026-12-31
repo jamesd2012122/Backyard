@@ -108,7 +108,7 @@ function block(x,y,z, w,h,d, color, slip=false) {
   solids.push(box);
   return m;
 }
-Object.assign(block(0,-0.5,0, 44,1,44, 0x4d3b27).material, { roughness:0.55 });   // wet mud                        // lawn
+Object.assign(block(0,-0.5,0, 44,1,64, 0x4d3b27).material, { roughness:0.55 });   // wet mud                        // lawn
 
 // tall brick walls with slippery capstones
 const bricks = document.createElement('canvas');
@@ -140,9 +140,9 @@ function wall(x,z,w,d,from=0) {
   m.bumpScale = 0.05;
   block(x,12.25,z, w+0.3,0.5,d+0.3, 0xbfe8ff, true);         // slippery top
 }
-for (const s of [-1,1]) wall(0,s*22, 45,1);
-wall(-22,-12.25, 1,18.5); wall(-22,12.25, 1,18.5); wall(-22,0, 1,6, 5);
-wall(22,-7, 1,8); wall(22,-19.25, 1,4.5); wall(22,-14, 1,6, 5); wall(22,7, 1,8); wall(22,19.25, 1,4.5); wall(22,14, 1,6, 5);             // east side has a doorway
+for (const s of [-1,1]) wall(0,s*32, 45,1);
+wall(-22,-17.25, 1,28.5); wall(-22,17.25, 1,28.5); wall(-22,0, 1,6, 5);
+wall(22,-7, 1,8); wall(22,-24.25, 1,14.5); wall(22,-14, 1,6, 5); wall(22,7, 1,8); wall(22,24.25, 1,14.5); wall(22,14, 1,6, 5);             // east side has a doorway
 wall(22,0, 1,6, 5);
 
 /* ---------- Swamp ---------- */
@@ -182,7 +182,7 @@ function oldTree(x,z, n) {
   block(x+side*1.15*k, 2.3+(n%3)*0.3, z, 1.6*k,0.3,0.5*k, BARK); // a low branch to grab, still within reach
 }
 [[-7,-9],[8,-4],[-9,2],[16,16],[-18,-16],[17,-13],[-12,-17],[0,-19],[8,-19],[19,-19],[-19,-6],
- [-19,18],[7,19],[13,18],[19,8],[11,-9],[-3,18],[10,3]].forEach(([x,z],n) => oldTree(x,z,n));
+ [-19,18],[7,19],[13,18],[19,8],[-15,-27],[-3,-26],[10,-28],[17,-24],[-16,26],[-5,28],[8,26],[17,28],[11,-9],[-3,18],[10,3]].forEach(([x,z],n) => oldTree(x,z,n));
 
 // the abandoned house
 const OLD = 0x5b5146, DARKWOOD = 0x453c31;
@@ -447,7 +447,7 @@ function snapTurn(angle) {
 function move(dt) {
   const start = rig.position.clone();
   if (!wasHolding) {
-    velocity.y -= (rig.position.z > 30 ? 3.5 : 9.8)*dt;     // low gravity in the mod room
+    velocity.y -= (rig.position.z > 33 ? 3.5 : 9.8)*dt;     // low gravity in the mod room
     rig.position.addScaledVector(velocity, dt);
   }
   const push = V();
@@ -519,7 +519,7 @@ function move(dt) {
     history.length = 0;
   }
   wasHolding = holding > 0;
-  if (rig.position.y < -8 || rig.position.x < -42 || rig.position.x > 36 || rig.position.z < -24 || (rig.position.z > 24 && rig.position.z < 33) || rig.position.z > 47) { rig.position.set(0,1,0); velocity.set(0,0,0); hands.forEach(h => h.anchor = h.last = null); }
+  if (rig.position.y < -8 || rig.position.x < -54 || rig.position.x > 36 || rig.position.z < -34 || rig.position.z > 47) { rig.position.set(0,1,0); velocity.set(0,0,0); hands.forEach(h => h.anchor = h.last = null); }
 }
 
 function drawPlayer() {
@@ -1071,7 +1071,7 @@ function referee(all, time) {           // the host runs this; all: [id, state] 
   if (all.length < 2 || gameMode === 'CASUAL') return resetRound();
   const ids = new Set(all.map(([id]) => id));
   marked.forEach(id => { if (!ids.has(id)) marked.delete(id); });
-  const inForest = all.filter(([,s]) => s.p[0] < 22 && s.p[2] < 30);    // shop and bundles are safe
+  const inForest = all.filter(([,s]) => s.p[0] < 22 && s.p[2] < 33);    // shop and bundles are safe
 
   if (gameMode === 'INFECT') {
     if (restartAt && time > restartAt) resetRound();
@@ -1291,7 +1291,9 @@ const PACKS = [                       // name, acorn price, badge, hats, positio
   { badge:'OG',    price:0,  hats:[],  name:'OG badge',     x:28, z:14 },
   { badge:'SWAMP', price:10, hats:[8], name:'Swamp bundle', x:31, z:10.5 },
   { badge:'SPACE', price:15, hats:[9], name:'Space bundle', x:31, z:14 },
-  { badge:'ROYAL', price:25, hats:[2,7], name:'Royal bundle', x:31, z:17.5 }
+  { badge:'ROYAL', price:25, hats:[2,7], name:'Royal bundle', x:31, z:17.5 },
+  { badge:'PIRATE', price:18, hats:[10], name:'Pirate bundle', x:26, z:10.5 },
+  { badge:'SPOOKY', price:20, hats:[13,6], name:'Spooky bundle', x:26, z:17.5 }
 ];
 const BADGES = PACKS.map(p => p.badge);
 let claimed = [], badge = '';
@@ -1398,7 +1400,7 @@ sign(21.45,5.7,-14, 4,1, ['COSMETICS'], 66);
 for (const x of [25,31]) for (const z of [-17,-11]) glowBall(0.22, 0xffe9a8, x,4.6,z);
 const closet = [
   ...HAT_NAMES.map((name,id) => ({ name, id, x:id < 7 ? 29 : id < 14 ? 32 : 26.5, z:id === 14 ? -15.8 : -18.9 + (id%7)*1.55 })),
-  ...PACKS.map((p,i) => ({ name:p.badge + ' badge', pin:p.badge, x:25.5, z:[-19,-17,-11,-9.2][i] }))
+  ...PACKS.map((p,i) => ({ name:p.badge + ' badge', pin:p.badge, x:i < 4 ? 25.5 : 23.8, z:[-19,-17,-11,-9.2,-18,-10][i] }))
 ].map(c => {
   block(c.x,0.4,c.z, 0.7,0.8,0.7, 0x453c31);
   c.show = c.pin ? makeBadge(c.pin) : hat(c.id);
@@ -1438,10 +1440,10 @@ function wardrobe(time) {
 
 /* ---------- Caves, through the west doorway ---------- */
 const ROCK = 0x4a4650;
-block(-31,-0.5,0, 18,1,20, 0x35323a);
-block(-40.5,3.5,0, 1,7,21, ROCK);
-for (const s of [-1,1]) block(-31,3.5,s*10.5, 18,7,1, ROCK);
-block(-31.2,7.3,0, 17.6,0.6,21, 0x2b2830);                      // roof
+block(-37,-0.5,0, 30,1,20, 0x35323a);
+block(-52.5,3.5,0, 1,7,21, ROCK);
+for (const s of [-1,1]) block(-37,3.5,s*10.5, 30,7,1, ROCK);
+block(-37.2,7.3,0, 29.6,0.6,21, 0x2b2830);                      // roof
 sign(-21.45,5.7,0, 3.5,1, ['CAVES'], 90, Math.PI/2);
 block(-31,2,-3, 1.2,4,6, ROCK); block(-35,2,5, 6,4,1.2, ROCK);   // winding walls
 [[-38,1.2,-7],[-35,2.4,-8],[-32,3.6,-8],[-27,1.5,7],[-30,2.8,8],[-38,3,2]].forEach(([x,y,z]) => block(x,y,z, 2,0.4,2, 0x5a5560));
@@ -1523,7 +1525,7 @@ vestMesh.position.set(-2.2,0.9,34.03);
 scene.add(vestMesh);
 let onVest = false;
 function modRoom(time) {
-  if (rig.position.z < 30) return;
+  if (rig.position.z < 33) return;
   disco.rotation.y = time*0.0008;
   orbs.forEach((o,i) => { const a = time*0.001 + i*1.047; o.position.set(Math.cos(a)*2.5, 4+Math.sin(a*2)*0.5, 40+Math.sin(a)*2.5); });
   if (hands.some(h => h.source && handTarget(h).add(rig.position).distanceTo(exitMesh.position) < 0.5)) teleport(0,0);
@@ -1622,7 +1624,7 @@ function sounds(dt) {
   if ((soundWait -= dt) > 0) return;
   soundWait = 1.5 + Math.random()*4;
   if (rig.position.x < -22) tone(1500,500,0.09,0.08);        // cave drip
-  else if (rig.position.x < 22 && rig.position.z < 30) [0,0.18].forEach(d => tone(170,90,0.12,0.09,d));  // frog
+  else if (rig.position.x < 22 && rig.position.z < 33) [0,0.18].forEach(d => tone(170,90,0.12,0.09,d));  // frog
 }
 
 /* ---------- Voice chat (off until you press MIC) ---------- */
@@ -1753,6 +1755,76 @@ function extras(dt, time) {
   parkour(time, points); sounds(dt); voice(time); boards();
 }
 
+/* ---------- Mining: swing your paw into the ore ---------- */
+const ORES = { Coal:[0x1b1b1f,1], Gold:[0xffc928,2], Diamond:[0x7ff6ff,4] };
+const ores = [[-43,-8,0],[-45,-4,0],[-44,3,1],[-47,8,0],[-49,-7,1],[-51,-1,2],[-48,0,0],[-50,6,1],[-42,8,0],[-51,-8,2],[-43,0,1],[-46,-9,0]]
+  .map(([x,z,k]) => {
+    const [kind,[colour,value]] = Object.entries(ORES)[k];
+    const g = new THREE.Group(); g.position.set(x,0.55,z); scene.add(g);
+    mesh(new THREE.DodecahedronGeometry(0.55), 0x565260, g);
+    for (let i=0;i<7;i++) {
+      const a = i*2.4, bit = mesh(new THREE.OctahedronGeometry(0.15), colour, g, Math.cos(a)*0.45, Math.sin(i*1.7)*0.35, Math.sin(a)*0.45);
+      if (k) bit.material.emissive.setHex(colour).multiplyScalar(0.35);
+    }
+    return { g, kind, value, hits:0, back:0 };
+  });
+const mineSign = sign(-41,2.6,0, 2.4,0.9, ['MINE'], 44, Math.PI/2);
+let mined = 0, mineText = '';
+function mining(time) {
+  const inCave = rig.position.x < -22;
+  for (const h of hands) {
+    if (!h.pick) {                                              // a pickaxe in each paw
+      h.pick = new THREE.Group();
+      mesh(new THREE.CylinderGeometry(0.014,0.014,0.3,6), 0x7a5230, h.pick, 0,0.1,-0.03);
+      mesh(new THREE.BoxGeometry(0.04,0.04,0.24), 0xaab2bd, h.pick, 0,0.25,-0.03);
+      h.model.add(h.pick);
+    }
+    h.pick.visible = inCave;
+    if (!h.source) continue;
+    const at = handTarget(h).add(rig.position);
+    const speed = h.was ? at.distanceTo(h.was)/Math.max(time-h.wasTime,1)*1000 : 0;
+    h.was = at; h.wasTime = time;
+    const ore = ores.find(o => o.g.visible && o.g.position.distanceTo(at) < 0.75);
+    if (ore && !h.inOre && speed > 0.8 && speed < 15) {
+      buzz(h); tone(900,200,0.08,0.2);
+      ore.g.scale.setScalar(1 - (++ore.hits)*0.12);
+      if (ore.hits >= 3) {
+        ore.g.visible = false; ore.back = time+20000; mined++;
+        wallet += ore.value; save(); shopLabels(); mineText = '';
+      }
+    }
+    h.inOre = !!ore;
+  }
+  for (const o of ores) if (!o.g.visible && time > o.back) { o.g.visible = true; o.g.scale.setScalar(1); o.hits = 0; }
+  const text = 'Mined ' + mined;
+  if (text !== mineText) { mineText = text; mineSign.draw(['MINE: hit ore 3 times', text + '  (gold 2, diamond 4)'], 36); }
+}
+
+/* ---------- Pickle the frog ---------- */
+const pickle = new THREE.Group(), frog = new THREE.Group();
+const lump = (r,c,x,y,z,sx=1,sy=1,sz=1) => { const m = ball(r,c,frog,x,y,z); m.scale.set(sx,sy,sz); return m; };
+lump(0.22,0x4f9a34, 0,0.18,0, 1,0.75,1.15);
+lump(0.16,0xcfe58a, 0,0.13,-0.1, 1,0.7,0.9);
+for (const s of [-1,1]) {
+  lump(0.075,0x4f9a34, s*0.11,0.34,-0.14); lump(0.05,0xffffff, s*0.11,0.355,-0.195); lump(0.025,0x111111, s*0.11,0.358,-0.24);
+  lump(0.1,0x3f7f2a, s*0.22,0.08,0.1, 0.8,0.6,1.6); lump(0.055,0x3f7f2a, s*0.16,0.04,-0.18, 1,0.5,1.4);
+}
+pickle.add(frog);
+const pickleTag = label(256,64);
+pickleTag.draw(['Pickle'], 44);
+const pickleName = new THREE.Sprite(new THREE.SpriteMaterial({ map:pickleTag.mat.map }));
+pickleName.scale.set(0.6,0.15,1); pickleName.position.y = 0.65;
+pickle.add(pickleName);
+scene.add(pickle);
+const lilyHop = i => V(3 + Math.cos(i*0.55)*4 + Math.sin(i*3.7)*0.5, 0, 5 + Math.sin(i*0.55)*3 + Math.cos(i*2.9)*0.5);
+function hopFrog() {                      // timed by the clock, so friends see the same hops
+  const t = Date.now()/1600, i = Math.floor(t) % 100000, part = Math.min(1, (t % 1)/0.45);
+  const from = lilyHop(i), to = lilyHop(i+1);
+  pickle.position.copy(from).lerp(to, part);
+  pickle.position.y = Math.sin(part*Math.PI)*0.6;
+  frog.rotation.y = Math.atan2(from.x-to.x, from.z-to.z);
+}
+
 /* ---------- Loop and VR button ---------- */
 let last = 0;
 let lastError = '';
@@ -1793,6 +1865,8 @@ function tick(time, frame) {
       modRoom(time);
       caveFun(time);
       extras(dt, time);
+      mining(time);
+      hopFrog();
       space.position.copy(rig.position);
       skyBall.position.copy(rig.position);
       modeBoard();
