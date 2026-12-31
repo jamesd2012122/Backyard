@@ -30,6 +30,7 @@ const camera = new THREE.PerspectiveCamera(75, innerWidth/innerHeight, 0.05, 100
 const renderer = new THREE.WebGLRenderer({ antialias:true });
 renderer.setSize(innerWidth, innerHeight);
 renderer.xr.enabled = true;
+renderer.xr.setFramebufferScaleFactor && renderer.xr.setFramebufferScaleFactor(0.85);
 // colour grade: richer colour, a little more contrast, warm highlights (works in both eyes)
 THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace(
   'vec3 CustomToneMapping( vec3 color ) { return color; }',
@@ -373,13 +374,13 @@ rig.add(face);
 /* ---------- Mirror ---------- */
 block(-1.8,1.1,-4.15, 2.6,2.2,0.2, 0x7a4f2e);              // frame
 const mirror = new THREE.Reflector(new THREE.PlaneGeometry(2.4,2), {
-  textureWidth:768, textureHeight:640, color:0x999999, clipBias:0.003
+  textureWidth:384, textureHeight:320, color:0x999999, clipBias:0.003
 });
 mirror.position.set(-1.8,1.1,-4.04);
 scene.add(mirror);
 const reflect = mirror.onBeforeRender;
 mirror.onBeforeRender = (...args) => {
-  if (rig.position.distanceTo(mirror.position) > 6) return;   // saves a lot of work
+  if (rig.position.distanceTo(mirror.position) > 4.5) return;   // saves a lot of work
   face.visible = myTag.sprite.visible = body.visible;
   reflect(...args);
   face.visible = myTag.sprite.visible = false;
@@ -402,6 +403,7 @@ const hands = [0,1].map(i => {
 function collide(p, r) {
   let normal = null;
   for (const b of solids) {
+    if (p.x < b.min.x-r || p.x > b.max.x+r || p.y < b.min.y-r || p.y > b.max.y+r || p.z < b.min.z-r || p.z > b.max.z+r) continue;
     const c = b.clampPoint(p, V());
     const d = p.distanceTo(c);
     if (d >= r) continue;
@@ -429,10 +431,11 @@ const ARM = 1.4;            // arm reach multiplier
 const JUMP = 1.15;          // launch strength
 const MAX_SPEED = 7.5;
 const velocity = V(), history = [], head = V();
+const menu = { fly:false, platforms:false, low:false, size:0, boost:false };
 let wasHolding = false, turned = false;
 
 function handTarget(h) {    // hand position relative to the rig, with longer arms
-  return h.grip.position.clone().sub(head).multiplyScalar(ARM).add(head).applyQuaternion(rig.quaternion);
+  return h.grip.position.clone().multiplyScalar(rig.scale.x).sub(head).multiplyScalar(ARM).add(head).applyQuaternion(rig.quaternion);
 }
 function buzz(h) {
   const a = h.source && h.source.gamepad && h.source.gamepad.hapticActuators;
@@ -448,7 +451,7 @@ function snapTurn(angle) {
 function move(dt) {
   const start = rig.position.clone();
   if (!wasHolding) {
-    velocity.y -= (rig.position.z > 33 ? 3.5 : 9.8)*dt;     // low gravity in the mod room
+    velocity.y -= (menu.low || rig.position.z > 33 ? 3.5 : 9.8)*dt;     // low gravity in the mod room
     rig.position.addScaledVector(velocity, dt);
   }
   const push = V();
@@ -517,15 +520,17 @@ function move(dt) {
     velocity.divideScalar(history.length);
     if (velocity.length() > 1) velocity.multiplyScalar(JUMP);   // boost real jumps, not small shuffles
     velocity.clampLength(0, MAX_SPEED);
+    if (menu.boost) velocity.multiplyScalar(1.8);
     history.length = 0;
   }
   wasHolding = holding > 0;
-  if (rig.position.y < -8 || rig.position.x < -54 || rig.position.x > 36 || rig.position.z < -64 || rig.position.z > 47) { rig.position.set(0,1,0); velocity.set(0,0,0); hands.forEach(h => h.anchor = h.last = null); }
+  if (rig.position.y < -8 || rig.position.x < -54 || rig.position.x > 37 || rig.position.z < -64 || rig.position.z > 47) { rig.position.set(0,1,0); velocity.set(0,0,0); hands.forEach(h => h.anchor = h.last = null); }
 }
 
 function drawPlayer() {
   const yaw = yawOf(face.quaternion);
-  body.position.set(head.x, head.y-0.42, head.z);
+  const raw = head.clone().divideScalar(rig.scale.x);   // inside the rig, before size changes
+  body.position.set(raw.x, raw.y-0.42, raw.z);
   body.rotation.y = yaw;
   for (const h of hands) {
     h.arm.visible = h.model.visible = !!h.source;
@@ -545,7 +550,7 @@ function drawPlayer() {
     h.curl = h.curl || [0,0,0];
     want.forEach((v,k) => h.curl[k] += (v - h.curl[k])*0.35);
     curlPaw(h.model, h.curl);
-    poseArm(h.arm, shoulderOf(head, h.side, yaw), local, h.side, yaw);
+    poseArm(h.arm, shoulderOf(raw, h.side, yaw), local, h.side, yaw);
   }
 }
 
@@ -1489,7 +1494,7 @@ rig.add(myTag.sprite);
 let tagText = '';
 function nameTag() {
   if (tagText !== myName) { tagText = myName; myTag.draw([myName], 40); }
-  myTag.sprite.position.copy(head).y += ownerOn ? 0.74 : 0.55;
+  myTag.sprite.position.copy(head).divideScalar(rig.scale.x).y += ownerOn ? 0.74 : 0.55;
 }
 
 /* ---------- Moderator room: sealed, reached only with the code ---------- */
@@ -1951,6 +1956,104 @@ function cull() {
     areas[name].visible = name === here || doors[name].some(([x,z]) => Math.hypot(p.x-x, p.z-z) < 9);
 }
 
+/* ---------- Owner room and mod menu ---------- */
+keys.push(key('OWNER ROOM', 0.32,0.07, 0.3, () => {
+  if (!ownerOk) return show('Owner only: press OWNER first');
+  teleport(30,40);
+}));
+block(30,-0.5,40, 12,1,12, 0x2a2440);
+block(30,6.25,40, 12,0.5,12, 0x2a2440);
+for (const s of [-1,1]) { block(30+s*6.25,3,40, 0.5,6,12, 0x6a4a10); block(30,3,40+s*6.25, 13,6,0.5, 0x6a4a10); }
+glowBall(0.4, 0xffc928, 30,5,40);
+const SIZES_MENU = [['Normal',1],['Giant',2],['Tiny',0.55]];
+const onOff = v => v ? 'ON' : 'off';
+const items = [
+  { text:() => 'Fly (hold A): ' + onOff(menu.fly), press:() => menu.fly = !menu.fly },
+  { text:() => 'Platforms (grip): ' + onOff(menu.platforms), press:() => menu.platforms = !menu.platforms },
+  { text:() => 'Low gravity: ' + onOff(menu.low), press:() => menu.low = !menu.low },
+  { text:() => 'Size: ' + SIZES_MENU[menu.size][0], press:() => {
+      menu.size = (menu.size+1)%3; rig.scale.setScalar(SIZES_MENU[menu.size][1]); rig.position.y += 0.8;
+      hands.forEach(h => h.anchor = h.last = null); } },
+  { text:() => 'Speed boost: ' + onOff(menu.boost), press:() => menu.boost = !menu.boost },
+  { text:() => 'EXIT', press:() => teleport(0,0) }
+].map((b,i) => Object.assign(b, { at:V(30 + (i%2 ? 0.75 : -0.75), 1.5-Math.floor(i/2)*0.45, 34.05),
+  sign:sign(30 + (i%2 ? 0.75 : -0.75), 1.5-Math.floor(i/2)*0.45, 34.05, 1.3,0.32, [''], 40, 0) }));
+const pads = [0,1].map(() => {
+  block(0,-50,0, 0.7,0.12,0.7, 0x35e0ff);
+  const mesh_ = scene.children[scene.children.length-1];
+  return { mesh:mesh_, box:solids[solids.length-1], on:false };
+});
+function modMenu() {
+  for (const b of items) if (b.shown !== b.text()) { b.shown = b.text(); b.sign.draw([b.shown], 40); }
+  hands.forEach((h,i) => {
+    const pad = pads[i], buttons = h.source && h.source.gamepad ? h.source.gamepad.buttons : [];
+    if (h.source && rig.position.z > 33) {
+      const at = handTarget(h).add(rig.position);
+      const b = items.find(b => Math.abs(at.x-b.at.x) < 0.65 && Math.abs(at.y-b.at.y) < 0.2 && Math.abs(at.z-b.at.z) < 0.2);
+      if (b && b !== h.item2) { b.press(); buzz(h); }
+      h.item2 = b;
+    }
+    const want = menu.platforms && !!h.source && !!buttons[1] && buttons[1].value > 0.6;
+    if (want && !pad.on) pad.mesh.position.copy(handTarget(h).add(rig.position)).y -= 0.15;
+    if (!want) pad.mesh.position.set(0,-50,0);
+    pad.on = want;
+    pad.box.setFromCenterAndSize(pad.mesh.position, V(0.7,0.12,0.7));
+    if (menu.fly && h.side === 1 && buttons[4] && buttons[4].pressed) {
+      velocity.copy(V(0,0,-1).applyQuaternion(face.quaternion).applyQuaternion(rig.quaternion)).multiplyScalar(menu.boost ? 11 : 6);
+      wasHolding = false; h.anchor = null;
+    }
+  });
+}
+
+/* ---------- Lag fix: glue still scenery together so it draws in a few big batches ---------- */
+function batch() {
+  const keep = new Set([...gems, ...rings2, ...movers.map(m => m.mesh), ...pads.map(p => p.mesh), disco, mirror]);
+  const sheets = new Map(), groups = new Map();
+  scene.updateMatrixWorld(true);
+  for (const parent of [scene, ...Object.values(areas)])
+    for (const o of parent.children) {
+      const m = o.material;
+      if (!o.isMesh || keep.has(o) || !o.visible || !m || !m.isMeshStandardMaterial || m.transparent || o.children.length) continue;
+      const image = m.map ? m.map.image : null;
+      if (image && !sheets.has(image)) {
+        const t = new THREE.CanvasTexture(image);
+        t.wrapS = t.wrapT = THREE.RepeatWrapping;
+        sheets.set(image, t);
+      }
+      const shiny = m.roughness < 0.4;
+      const key = [parent.uuid, image ? sheets.get(image).uuid : '', m.emissive.getHex(), m.side, m.flatShading,
+        shiny ? m.roughness + '/' + m.metalness : 'dull',
+        Math.floor(o.position.x/22), Math.floor(o.position.z/22)].join();
+      if (!groups.has(key)) groups.set(key, { parent, shiny, sample:m, map:image ? sheets.get(image) : null, list:[] });
+      groups.get(key).list.push(o);
+    }
+  for (const g of groups.values()) {
+    const pos = [], nor = [], uv = [], col = [];
+    for (const o of g.list) {
+      const geo = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+      geo.applyMatrix4(o.matrixWorld);
+      const c = o.material.color, rx = o.material.map ? o.material.map.repeat.x : 1, ry = o.material.map ? o.material.map.repeat.y : 1;
+      const p = geo.attributes.position, n = geo.attributes.normal, t = geo.attributes.uv;
+      for (let i=0;i<p.count;i++) {
+        pos.push(p.getX(i), p.getY(i), p.getZ(i));
+        nor.push(n.getX(i), n.getY(i), n.getZ(i));
+        uv.push(t ? t.getX(i)*rx : 0, t ? t.getY(i)*ry : 0);
+        col.push(c.r, c.g, c.b);
+      }
+      g.parent.remove(o);
+    }
+    const geo = new THREE.BufferGeometry();
+    [['position',pos,3],['normal',nor,3],['uv',uv,2],['color',col,3]].forEach(([name,data,size]) =>
+      geo.setAttribute(name, new THREE.Float32BufferAttribute(data,size)));
+    const s0 = g.sample, opts = { vertexColors:true, map:g.map, emissive:s0.emissive.clone(), side:s0.side };
+    const material = g.shiny
+      ? new THREE.MeshStandardMaterial(Object.assign(opts, { roughness:s0.roughness, metalness:s0.metalness, envMapIntensity:0.4, flatShading:s0.flatShading }))
+      : new THREE.MeshLambertMaterial(opts);                       // much cheaper for matte things
+    g.parent.add(new THREE.Mesh(geo, material));
+  }
+}
+batch();
+
 /* ---------- Loop and VR button ---------- */
 let last = 0;
 let lastError = '';
@@ -1969,14 +2072,14 @@ function tick(time, frame) {
     body.visible = true;              // the flat preview hides it, so switch it back on in VR
     const pose = frame.getViewerPose(renderer.xr.getReferenceSpace());
     if (pose) {
-      head.copy(pose.transform.position);
+      head.copy(pose.transform.position).multiplyScalar(rig.scale.x);
       const pad = hands.find(h => h.side === 1 && h.source && h.source.gamepad);
       const x = pad ? pad.source.gamepad.axes[2] || 0 : 0;
       if (Math.abs(x) > 0.7 && !turned) { snapTurn(-Math.sign(x)*THREE.MathUtils.degToRad(prefs.turn)); turned = true; }
       if (Math.abs(x) < 0.3) turned = false;
       if (isFrozen()) velocity.set(0,0,0);   // frozen players stay put
       else { move(dt/2); move(dt/2); }       // two steps so fast hands don't pass through things
-      face.position.copy(head);
+      face.position.copy(head).divideScalar(rig.scale.x);
       face.quaternion.copy(pose.transform.orientation);
       drawPlayer();
       pressKeys();
@@ -1994,6 +2097,7 @@ function tick(time, frame) {
       mining(time);
       hopFrog();
       cull();
+      modMenu();
       space.position.copy(rig.position);
       skyBall.position.copy(rig.position);
       modeBoard();
