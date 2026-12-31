@@ -108,7 +108,7 @@ function block(x,y,z, w,h,d, color, slip=false) {
   solids.push(box);
   return m;
 }
-block(0,-0.5,0, 44,1,44, 0x5fa844);                        // lawn
+Object.assign(block(0,-0.5,0, 44,1,44, 0x4d3b27).material, { roughness:0.55 });   // wet mud                        // lawn
 
 // tall brick walls with slippery capstones
 const bricks = document.createElement('canvas');
@@ -131,101 +131,74 @@ wall(-22,0, 1,43);
 wall(22,-12.25, 1,18.5); wall(22,7, 1,8); wall(22,19.25, 1,4.5); wall(22,14, 1,6, 5);             // east side has a doorway
 wall(22,0, 1,6, 5);
 
-// each scenery model sits in a "slot" so a downloaded .glb file can replace it
-const slots = { tree:[], rock:[], bush:[] };
-function slot(kind, x,z, height) {
-  const g = new THREE.Group();
-  g.position.set(x,0,z);
-  g.userData.height = height;
-  scene.add(g);
-  slots[kind].push(g);
-  return g;
-}
-function lumpy(radius, color, parent, x,y,z) {
-  const geo = new THREE.IcosahedronGeometry(radius, 1), p = geo.attributes.position, v = V();
-  for (let i=0;i<p.count;i++) {
-    v.fromBufferAttribute(p,i);
-    v.multiplyScalar(1 + Math.sin(v.x*9 + v.y*7 + v.z*11)*0.14);
-    p.setXYZ(i, v.x,v.y,v.z);
+/* ---------- Swamp ---------- */
+WOOD.push(0x5b5146, 0x453c31, 0x3a2e24);
+const flat = (r,color,x,y,z) => mesh(new THREE.CylinderGeometry(r,r,0.02,18), color, scene, x,y,z);
+for (const [x,z,r] of [[6,-6,2.4],[-7,-4,2],[10,10,3],[2,15,2.2],[-16,0,2.6],[13,-15,2],[-4,-15,3],[5,4,1.3]]) {
+  Object.assign(flat(r, 0x26382a, x,0.015,z).material, { roughness:0.08, metalness:0.5 });   // murky water
+  for (let i=0;i<4;i++) flat(0.22, 0x4f7a34, x+Math.cos(i*2.4)*r*0.6, 0.035, z+Math.sin(i*2.4)*r*0.6); // lily pads
+  for (let i=0;i<6;i++) {                                                                     // cattails
+    const a = i*0.35 + r, px = x+Math.cos(a)*r, pz = z+Math.sin(a)*r, h = 0.7+(i%3)*0.25;
+    mesh(new THREE.CylinderGeometry(0.015,0.02,h,5), 0x6f7a3a, scene, px,h/2,pz);
+    mesh(new THREE.CylinderGeometry(0.05,0.05,0.2,6), 0x4a2f1c, scene, px,h,pz);
   }
-  geo.computeVertexNormals();
-  const m = mesh(geo, color, parent, x,y,z);
-  m.material.flatShading = true;
-  return m;
 }
-function tree(x,z) {
-  block(x,2.5,z, 0.9,5,0.9, 0x7a4f2e).visible = false;        // hidden solid shapes
-  block(x+1.2,2.6,z, 1.6,0.3,0.7, 0x7a4f2e);                 // branch to grab
-  block(x,5.6,z, 3.5,1.4,3.5, 0x2f7d3a).visible = false;
-  const g = slot('tree', x,z, 6.6);
-  mesh(new THREE.CylinderGeometry(0.34,0.6,5.2,10), 0x7a4f2e, g, 0,2.6,0);
-  for (const [a,b,c,r] of [[0,5.7,0,1.35],[1,5.4,0.5,0.9],[-1,5.5,0.4,0.95],[0.3,5.4,-1.1,0.9],[-0.4,6.3,-0.2,0.8]])
-    lumpy(r, b > 6 ? 0x46994a : 0x2f7d3a, g, a,b,c);
+for (let i=0;i<70;i++)                                          // lumps of mud
+  ball(0.18+(i%4)*0.07, 0x3d2f20, scene, Math.sin(i*5.7)*20, -0.03, Math.cos(i*2.3)*20).scale.y = 0.3;
+
+// size of each tree: 1 is normal, bigger numbers are giants
+const SIZES = [1,1.6,0.75,1.4,1,1.7,0.8,1.3,1.6,0.75,1.5,1,0.8,1.7,1,1.3,1.45,0.7];
+function oldTree(x,z, n) {
+  const BARK = 0x3a2e24, lean = Math.sin(n*3.1)*0.5, k = SIZES[n % SIZES.length];
+  const at = (dx,y,dz) => V(x+dx*k, y*k, z+dz*k);
+  const branch = (a,b,r1,r2) => limb(scene, BARK, a, b, r1*k, r2*k);
+  block(x,2.4*k,z, 0.8*k,4.8*k,0.8*k, BARK).visible = false;    // solid trunk
+  const top = at(lean*0.4, 4.9, 0);
+  branch(at(0,0,0), at(-lean*0.15,2.4,0.1), 0.62, 0.4);
+  branch(at(-lean*0.15,2.4,0.1), top, 0.4, 0.25);
+  for (let i=0;i<4;i++) {                                        // twisted roots and bare branches
+    const a = i*1.571+n, c = Math.cos(a), s = Math.sin(a);
+    branch(at(0,0.6,0), at(c*1.3,0,s*1.3), 0.22, 0.08);
+    const mid = top.clone().add(V(c*1.1, 0.3+i*0.2, s*1.1).multiplyScalar(k));
+    branch(top, mid, 0.17, 0.09);
+    branch(mid, mid.clone().add(V(c*0.5-s*0.6, 0.8, s*0.5+c*0.6).multiplyScalar(k)), 0.09, 0.03);
+    mesh(new THREE.ConeGeometry(0.14*k,(1.1+(i%2)*0.6)*k,5), 0x5d6b3e, scene, mid.x, mid.y-0.6*k, mid.z).rotation.x = Math.PI; // moss
+  }
+  const side = n%2 ? 1 : -1;
+  block(x+side*1.15*k, 2.3+(n%3)*0.3, z, 1.6*k,0.3,0.5*k, BARK); // a low branch to grab, still within reach
 }
-[[-7,-7],[8,-5],[-9,6],[16,15],[-17,-15],[17,-14],
-  [-19,-19],[-11,-18],[-1,-19.5],[7,-19],[19,-19],[13,-17],[-12,-12],
-  [-19,-5],[-19,7],[-19,17],[-13,18],[7,19],[13,19],[19,8]].forEach(([x,z]) => tree(x,z));
+[[-7,-9],[8,-4],[-9,2],[16,16],[-18,-16],[17,-13],[-12,-17],[0,-19],[8,-19],[19,-19],[-19,-6],
+ [-19,18],[7,19],[13,18],[19,8],[11,-9],[-3,18],[10,3]].forEach(([x,z],n) => oldTree(x,z,n));
 
-block(7,1.2,8, 4,2.4,3, 0xc8452f);                          // shed
-block(7,2.55,8, 4.6,0.3,3.6, 0x39404d);
-block(4.2,0.5,8, 1,1,1, 0xd9a441);                          // crate step
-block(0,0.8,-9, 5,0.3,3, 0xa86f43);                         // deck
-for (const x of [-2.2,2.2]) block(x,0.33,-9, 0.3,0.66,2.8, 0x80522f);
-block(-2,0.7,3, 2.4,0.3,1.2, 0xe0b36a);                     // picnic table
-block(-2,0.3,3, 0.4,0.6,0.8, 0x80522f);
-for (let i=0;i<4;i++) block(1+i*1.4,0.3+i*0.35,-2-i*0.4, 0.8,0.6+i*0.7,0.8, 0x8d939c);
+// the abandoned house
+const OLD = 0x5b5146, DARKWOOD = 0x453c31;
+block(-11,0.15,9.5, 8.4,0.3,7.4, DARKWOOD);                       // floorboards
+block(-13.7,1.8,6, 2.6,3,0.3, OLD); block(-8.3,1.8,6, 2.6,3,0.3, OLD);
+block(-11,2.9,6, 2.8,0.8,0.3, OLD);                               // over the doorway
+block(-15,1.8,9.5, 0.3,3,7.3, OLD);
+block(-7,0.8,9.5, 0.3,1,7.3, OLD); block(-7,2.9,9.5, 0.3,0.8,7.3, OLD);   // broken side windows
+for (const z of [6.2,9.5,12.8]) block(-7,1.9,z, 0.3,1.2,0.6, OLD);
+block(-11,1.8,13, 8.3,3,0.3, OLD);
+block(-11,3.45,11.2, 8.3,0.3,3.9, DARKWOOD);                      // upstairs
+block(-11,4.6,13, 8.3,2,0.3, OLD);
+block(-13,5.75,11.2, 4.6,0.3,4.4, 0x2c2a28);                      // half the roof is missing
+block(-9.4,5.75,12.4, 2,0.3,2, 0x2c2a28);
+block(-14.4,5,8, 0.9,4,0.9, 0x6b4438);                            // chimney
+for (const x of [-14.6,-11,-7.4]) block(x,1.75,4.6, 0.25,3.5,0.25, DARKWOOD);   // porch posts
+block(-12.6,3.55,5, 4.6,0.2,1.8, 0x2c2a28);                       // sagging porch roof
+[[-6.2,0.4,8],[-6.2,0.8,9.4],[-6.2,1.25,10.8],[-6.2,1.7,12.2]].forEach(([x,y,z]) => block(x,y,z, 0.9,y*2,0.9, DARKWOOD)); // crates up
+for (const [x,y,z,w,tilt] of [[-13.6,1.9,5.8,2.2,0.5],[-8.3,2.1,5.8,2,-0.35],[-11,3.2,5.8,3,0.12]])
+  mesh(new THREE.BoxGeometry(w,0.22,0.08), 0x3a2e24, scene, x,y,z).rotation.z = tilt;   // nailed-up boards
+mesh(new THREE.BoxGeometry(1.2,2.2,0.1), 0x3a2e24, scene, -10,1.3,5.6).rotation.set(0,-0.9,0.12);  // hanging door
+ball(0.14, 0xffd27a, scene, -9.6,2.4,5.7).material.emissive.setHex(0xc87a20);            // one lamp still lit
 
-// treehouse tower with climbing steps
-for (const x of [-16,-12]) for (const z of [9,13]) block(x,1.75,z, 0.4,3.5,0.4, 0x7a4f2e);
-block(-14,3.6,11, 5,0.3,5, 0xa86f43);
-block(-14,5.6,11, 5,0.3,5, 0xc8452f);
-for (const x of [-16.3,-11.7]) block(x,4.6,13.3, 0.3,1.8,0.3, 0x80522f);
-for (let i=0;i<4;i++) block(-8.5-i*0.9,0.35+i*0.4,11, 0.8,0.7+i*0.8,1.4, 0xd9a441);
-
-// tunnel
-for (const x of [11,13.4]) block(x,0.8,-11, 0.4,1.6,6, 0x8d939c);
-block(12.2,1.75,-11, 2.8,0.3,6, 0x767c85);
-
-// monkey bars
-for (const x of [-3,3]) for (const z of [13.4,14.6]) block(x,1.3,z, 0.3,2.6,0.3, 0x2b6cb0);
-for (let i=0;i<=6;i++) block(-3+i,2.6,14, 0.3,0.3,1.5, 0xffd23f);
-
-// climbing wall, hay bales and a log
-block(15,2,3, 0.6,4,6, 0x5b6f8a);
-for (let i=0;i<5;i++) block(14.55,0.7+i*0.7,1+(i%3)*1.8, 0.35,0.25,0.6, 0xffd23f);
-[[-13,-3],[-11.6,-3],[-12.3,-2]].forEach(([x,z],i) => block(x,i===2?1.35:0.45,i===2?-3:z, 1.3,0.9,1.1, 0xe3c05a));
-block(4,0.35,17, 5,0.7,0.7, 0x6d4527);
-
-for (const [x,z] of [[-4,-13],[18,7],[-18,2],[9,-17],[-8,18]]) {
-  block(x,0.45,z, 1.4,0.9,1.4, 0x8d939c).visible = false;
-  lumpy(0.8, 0x8d939c, slot('rock', x,z, 1.1), 0,0.4,0).scale.y = 0.75;
+// fallen logs, stumps and mossy rocks
+block(3,0.35,-10, 5,0.7,0.8, 0x3a2e24); block(-15,0.35,-9, 0.8,0.7,5, 0x3a2e24);
+for (let i=0;i<4;i++) block(4+i*1.5,0.3+i*0.35,11, 0.9,0.6+i*0.7,0.9, 0x453c31);
+for (const [x,z] of [[15,4],[-5,-18],[18,-5],[-18,10]]) {
+  block(x,0.6,z, 1.6,1.2,1.6, 0x565e4c).visible = false;
+  ball(0.95, 0x565e4c, scene, x,0.45,z).scale.y = 0.75;
 }
-for (const [x,z] of [[-5,-18],[13,-4],[-19,-8],[19,-2],[2,19],[-11,3],[5,-14]]) {
-  const g = slot('bush', x,z, 0.9);
-  for (const [a,b,r] of [[0,0.45,0.5],[0.45,0.3,0.35],[-0.4,0.3,0.38]]) lumpy(r, 0x3f8f45, g, a,b,0);
-}
-
-// optional: tree.glb, rock.glb and bush.glb next to index.html replace the built-in ones
-if (THREE.GLTFLoader) for (const kind in slots) {
-  new THREE.GLTFLoader().load(kind + '.glb', gltf => {
-    const box = new THREE.Box3().setFromObject(gltf.scene), mid = box.getCenter(V());
-    for (const g of slots[kind]) {
-      const k = g.userData.height / (box.max.y - box.min.y);
-      const m = gltf.scene.clone(true), holder = new THREE.Group();
-      m.position.sub(V(mid.x, box.min.y, mid.z));
-      holder.add(m);
-      holder.scale.setScalar(k);
-      g.clear();
-      g.add(holder);
-    }
-  }, undefined, () => {});   // no file: keep the built-in model
-}
-
-// flowers and pond (decoration only)
-const pond = mesh(new THREE.CylinderGeometry(2.5,2.5,0.04,24), 0x3a8fd0, scene, 10,0.02,16);
-Object.assign(pond.material, { roughness:0.05, metalness:0.6 });
-for (let i=0;i<60;i++) mesh(new THREE.SphereGeometry(0.08,6,4), [0xff6b9a,0xffd23f,0xffffff][i%3], scene,
-  Math.sin(i*7.3)*19, 0.08, Math.cos(i*3.1)*19);
 
 /* ---------- Player model: raccoon ---------- */
 function oval(r, color, parent, x,y,z, sx,sy,sz) {
@@ -797,7 +770,7 @@ function streak(dt) {
 }
 
 /* ---------- Golden hour ---------- */
-const HORIZON = 0x4a3b6b;
+const HORIZON = 0x3b4a42;
 scene.background = new THREE.Color(HORIZON);
 scene.fog.color.set(HORIZON);
 sun.color.set(0xb9a4e8); sun.intensity = 0.55; sun.position.set(8,5,-6);
@@ -815,10 +788,6 @@ const glowBall = (r,c,x,y,z) => {
   const m = new THREE.Mesh(new THREE.SphereGeometry(r,8,6), new THREE.MeshBasicMaterial({ color:c }));
   m.position.set(x,y,z); scene.add(m); return m;
 };
-for (let i=0;i<=24;i++) {                                  // string lights
-  const t = i/24;
-  glowBall(0.07, [0xffe08a,0xff8fa3,0x9fe8ff][i%3], -14+28*t, 4.6-Math.sin(t*Math.PI*3)**2*0.7, 8.4);
-}
 const flyPos = new Float32Array(80*3);
 const flyGeo = new THREE.BufferGeometry();
 flyGeo.setAttribute('position', new THREE.BufferAttribute(flyPos,3));
@@ -871,8 +840,8 @@ saturn.add(rings);
 /* ---------- Bounce mushrooms ---------- */
 const shrooms = [[5,-13],[-10,15],[13,9],[-15,-9]];
 for (const [x,z] of shrooms) {
-  mesh(new THREE.CylinderGeometry(0.3,0.4,0.5,10), 0xf1e6d0, scene, x,0.25,z);
-  mesh(new THREE.SphereGeometry(0.9,16,8,0,6.29,0,1.57), 0xe23b4e, scene, x,0.4,z).scale.y = 0.45;
+  mesh(new THREE.CylinderGeometry(0.3,0.4,0.5,10), 0x5a4630, scene, x,0.25,z);
+  mesh(new THREE.SphereGeometry(0.9,16,8,0,6.29,0,1.57), 0x3f2713, scene, x,0.4,z).scale.y = 0.45;
 }
 let bounceWait = 0;
 function bounce(time) {
@@ -887,8 +856,8 @@ function bounce(time) {
 }
 
 /* ---------- Golden acorn hunt ---------- */
-const acorns = [[0,1.5,-9],[-2,1.4,3],[7,3.4,8],[-14,4.3,11],[0,3.3,14],[12.2,0.7,-11],
-  [15,4.6,3],[-5.8,3.3,-7],[-12.3,2.4,-3],[5.2,2.4,-3.2],[5,4,-13],[-15,4,-9]].map(([x,y,z]) => {
+const acorns = [[3,1.2,-10],[-15,1.2,-9],[-11,1,9],[-11,4.1,11],[-13,6.4,11],[-6.2,2.8,12.2],
+  [8.5,3.4,11],[15,1.7,4],[-8.15,3,-9],[6,0.5,-6],[-4,0.5,-15],[19,0.8,-9]].map(([x,y,z]) => {
   const m = glowBall(0.16, 0xffc400, x,y,z);
   m.scale.y = 1.25;
   return m;
