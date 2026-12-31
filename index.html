@@ -426,8 +426,8 @@ function collide(p, r) {
 
 /* ---------- Movement ---------- */
 const ARM = 1.4;            // arm reach multiplier
-const JUMP = 1.3;          // launch strength
-const MAX_SPEED = 8.5;
+const JUMP = 1.15;          // launch strength
+const MAX_SPEED = 7.5;
 const velocity = V(), history = [], head = V();
 let wasHolding = false, turned = false;
 
@@ -784,7 +784,12 @@ function join() {
         }
         msg.all.forEach(([id,s]) => { if (id !== guest.id && valid(s)) states.set(id, s); });
       });
-      link.on('close', () => { if (mine === session) { leave(); show('Host left. Press JOIN'); } });
+      link.on('close', () => {
+        if (mine !== session) return;
+        leave();
+        if (isPublic() && code < '700005') { code = String(+code+1); join(); }      // room full: try the next
+        else show('Host left. Press JOIN');
+      });
     });
   });
 }
@@ -833,6 +838,7 @@ function network(time) {
   states.forEach((s,id) => {
     if (!others.has(id)) others.set(id, avatar());
     const a = others.get(id);
+    a.g.visible = !blocked.has(id);
     a.head.position.fromArray(s.p);
     a.head.quaternion.fromArray(s.q);
     const look = String(s.n).replace(/[^A-Z0-9]/g,'').slice(0,12) + '|' + (/^\d{3}$/.test(s.c) ? s.c : '555');
@@ -856,7 +862,7 @@ function network(time) {
       a.role = role;
     }
     a.tag.sprite.position.fromArray(s.p).y += s.w === true ? 0.74 : 0.55;
-    const style = Number.isInteger(s.h) && s.h >= 0 && s.h < 15 ? s.h : -1;
+    const style = Number.isInteger(s.h) && s.h >= 0 && s.h < 16 ? s.h : -1;
     if (a.style !== style) {
       a.head.children.filter(c => c.name === 'hat').forEach(c => a.head.remove(c));
       if (style >= 0) a.head.add(hat(style));
@@ -1227,6 +1233,9 @@ function hat(i) {
       const c = mesh(new THREE.OctahedronGeometry(0.035), 0x35e0ff, g, Math.cos(k*0.9)*0.12,0.21,Math.sin(k*0.9)*0.12);
       c.scale.y = 2; c.material.emissive.setHex(0x1590aa);
     }
+  } else if (i === 15) {          // star hat: weekly challenge reward
+    mesh(new THREE.ConeGeometry(0.1,0.16,16), 0x23306b, g, 0,0.23,0);
+    ball(0.06, 0xffd23f, g, 0,0.35,0).material.emissive.setHex(0x806000);
   }
   return g;
 }
@@ -1240,7 +1249,7 @@ try {
 } catch (e) {}
 const save = () => { try { localStorage.setItem('critters-shop', JSON.stringify({ wallet, owned, worn })); } catch (e) {} };
 const HAT_NAMES = ['Party hat','Top hat','Crown','Shades','Headphones','Cowboy hat','Wizard hat','Halo',
-  'Frog hat','Antennae','Pirate hat','Chef hat','Bunny ears','Devil horns','Crystal crown'];
+  'Frog hat','Antennae','Pirate hat','Chef hat','Bunny ears','Devil horns','Crystal crown','Star hat'];
 const goods = [[0,3,30,-6],[1,6,30,-4.3],[2,12,30,-2.6],[3,5,30,-0.9],[4,8,30,0.8],[5,10,30,2.5],[6,14,30,4.2],[7,20,30,5.9],
   [10,9,26,-6],[11,7,26,-4],[12,11,26,4],[13,13,26,6]].map(([id,price,x,z]) => {
   const name = HAT_NAMES[id];
@@ -1405,7 +1414,7 @@ block(28,2.5,-20.25, 12.5,5,0.5, 0x5b5146);
 sign(21.45,5.7,-14, 4,1, ['COSMETICS'], 66);
 for (const x of [25,31]) for (const z of [-17,-11]) glowBall(0.22, 0xffe9a8, x,4.6,z);
 const closet = [
-  ...HAT_NAMES.map((name,id) => ({ name, id, x:id < 7 ? 29 : id < 14 ? 32 : 26.5, z:id === 14 ? -15.8 : -18.9 + (id%7)*1.55 })),
+  ...HAT_NAMES.map((name,id) => ({ name, id, x:id < 7 ? 29 : id < 14 ? 32 : 26.5, z:id === 15 ? -12.5 : id === 14 ? -15.8 : -18.9 + (id%7)*1.55 })),
   ...PACKS.map((p,i) => ({ name:p.badge + ' badge', pin:p.badge, x:i < 4 ? 25.5 : 23.8, z:[-19,-17,-11,-9.2,-18,-10][i] }))
 ].map(c => {
   block(c.x,0.4,c.z, 0.7,0.8,0.7, 0x453c31);
@@ -1648,12 +1657,14 @@ function voice(time) {
     if (peer) peer.on('call', call => {
       if (!states.has(call.peer) && call.peer !== 'backyard-critters-' + code) return;   // players in this room only
       call.answer();
+      if (isPublic()) return;
       call.on('stream', stream => {
-        const a = new Audio(); a.srcObject = stream; a.play().catch(() => {}); speakers.push(a);
+        const a = new Audio(); a.from = call.peer === 'backyard-critters-' + code ? 'host' : call.peer; a.srcObject = stream; a.play().catch(() => {}); speakers.push(a);
       });
     });
   }
-  if (!peer || !peer.open || !mic) return;
+  speakers.forEach(a => a.muted = isPublic() || blocked.has(a.from));
+  if (!peer || !peer.open || !mic || isPublic()) return;           // no voice with strangers
   states.forEach((s,key) => {
     const id = key === 'host' ? 'backyard-critters-' + code : key;
     if (!seen.has(id)) seen.set(id, time);
@@ -1688,6 +1699,7 @@ let daily = { day:today };
 try { const d = JSON.parse(localStorage.getItem('critters-daily')); if (d && d.day === today) daily = d; } catch (e) {}
 let questDirty = true;
 function quest(kind) {
+  weeklyCount(kind);
   daily[kind] = (daily[kind] || 0) + 1;
   if (daily[kind] === QUESTS[kind][1]) { wallet += 5; save(); shopLabels(); }
   try { localStorage.setItem('critters-daily', JSON.stringify(daily)); } catch (e) {}
@@ -1703,7 +1715,8 @@ try { Object.assign(prefs, JSON.parse(localStorage.getItem('critters-prefs'))); 
 const settings = [
   { text:() => 'Turn: ' + prefs.turn, press:() => prefs.turn = TURNS[(TURNS.indexOf(prefs.turn)+1)%3] },
   { text:() => 'Speed streaks: ' + (prefs.streaks ? 'on' : 'off'), press:() => prefs.streaks = !prefs.streaks },
-  { text:() => 'MIC: ' + (!mic ? 'off' : mic.getAudioTracks()[0].enabled ? 'on' : 'muted'), press:toggleMic }
+  { text:() => 'MIC: ' + (!mic ? 'off' : mic.getAudioTracks()[0].enabled ? 'on' : 'muted'), press:toggleMic },
+  { text:() => 'Block nearest player', press:blockNearest }
 ].map((b,i) => Object.assign(b, { y:1.0-i*0.2, sign:sign(-0.65,1.0-i*0.2,2.2, 0.75,0.16, [''], 44, Math.PI) }));
 let shownRound = '';
 function boards() {
@@ -1873,6 +1886,71 @@ for (const [x,z,h] of [[-27,-17,1.2],[-32,-22,2.4],[-37,-17,3.6],[-42,-24,4.8],[
   bigShroom(x,-Math.abs(z), h, h > 3 ? 0x6a3f7a : 0x7a4a22);
 [[-29,-27],[-40,-30],[-50,-25],[-30,-14]].forEach(([x,z]) => pad(x,z));
 
+/* ---------- Easier joining and safety ---------- */
+const isPublic = () => code.startsWith('7000');
+keys.push(key('QUICK JOIN', -0.2,1.33, 0.55, () => { mode = 'ROOM'; code = '700001'; show('Finding players...'); join(); }));
+const blocked = new Set();
+function blockNearest() {
+  let nearest = null, best = Infinity;
+  others.forEach((a,id) => {
+    const d = a.head.position.distanceTo(rig.position);
+    if (!blocked.has(id) && d < best) { best = d; nearest = id; }
+  });
+  if (nearest !== null) { blocked.add(nearest); show('Player hidden and muted'); }
+}
+
+/* ---------- Weekly challenge ---------- */
+const week = Math.floor((Date.now()/86400000 + 3)/7);                // changes each Monday
+const [wKind, wGoal, wText] = [['bounce',30,'Bounce 30 times'], ['crystal',18,'Find 18 crystals'], ['acorn',40,'Collect 40 acorns']][week%3];
+let weekly = { week, n:0 };
+try { const d = JSON.parse(localStorage.getItem('critters-week')); if (d && d.week === week) weekly = d; } catch (e) {}
+const weekSign = sign(2.5,1.0,2.2, 0.9,0.55, ['WEEKLY'], 36, Math.PI);
+const showWeek = () => weekSign.draw(['WEEKLY: STAR HAT', wText, Math.min(weekly.n,wGoal) + '/' + wGoal], 34);
+showWeek();
+function weeklyCount(kind) {
+  if (kind !== wKind) return;
+  if (++weekly.n === wGoal && !owned.includes(15)) { owned.push(15); save(); shopLabels(); }
+  try { localStorage.setItem('critters-week', JSON.stringify(weekly)); } catch (e) {}
+  showWeek();
+}
+
+/* ---------- How to play (left of where you start) ---------- */
+sign(-2.2,1.1,-0.6, 2,1.3, ['HOW TO PLAY', 'Push the ground to move', 'Flick down to jump', 'Grab walls to climb',
+  'Friends: press QUICK JOIN', 'or type the same code'], 32, Math.PI/2);
+
+/* ---------- Tag arena (south end of the swamp): loops, shortcuts, escapes ---------- */
+block(0,2.2,-24, 12,0.3,1.6, 0x453c31);                              // high bridge
+for (const s of [-1,1]) {
+  for (let i=0;i<3;i++) block(s*(8.6-i*0.9),0.35+i*0.35,-24, 0.9,0.7+i*0.7,1.6, 0x453c31);   // steps
+  block(s*5,1,-21.5, 4,2,0.4, 0x565e4c); block(s*5,1,-26.5, 4,2,0.4, 0x565e4c);              // ruins to circle
+  shrooms.push([s*11,-24]);
+  mesh(new THREE.SphereGeometry(0.9,16,8,0,6.29,0,1.57), 0x3f2713, scene, s*11,0.15,-24).scale.y = 0.45;
+}
+
+/* ---------- Smoothness: only draw the areas you are in or near ---------- */
+function areaOf(x,z) {
+  if (z > 33) return 'mod';
+  if (z < -32.6) return 'grave';
+  if (x > 22.6) return 'rooms';
+  if (x < -22.6) return z > 11.4 ? 'farm' : z < -11.4 ? 'grove' : 'cave';
+  return 'swamp';
+}
+const doors = { grave:[[0,-32]], rooms:[[22,-14],[22,0],[22,14]], cave:[[-22,0]], farm:[[-22,23]], grove:[[-22,-23]], mod:[] };
+const areas = {};
+const moving = [rig, space, skyBall, pickle];
+scene.children.slice().forEach(o => {
+  if (moving.includes(o) || o.isLight || o.frustumCulled === false) return;
+  const name = areaOf(o.position.x, o.position.z);
+  if (name === 'swamp') return;
+  if (!areas[name]) scene.add(areas[name] = new THREE.Group());
+  areas[name].add(o);
+});
+function cull() {
+  const p = rig.position, here = areaOf(p.x, p.z);
+  for (const name in areas)
+    areas[name].visible = name === here || doors[name].some(([x,z]) => Math.hypot(p.x-x, p.z-z) < 9);
+}
+
 /* ---------- Loop and VR button ---------- */
 let last = 0;
 let lastError = '';
@@ -1915,6 +1993,7 @@ function tick(time, frame) {
       extras(dt, time);
       mining(time);
       hopFrog();
+      cull();
       space.position.copy(rig.position);
       skyBall.position.copy(rig.position);
       modeBoard();
