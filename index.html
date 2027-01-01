@@ -433,6 +433,7 @@ const ARM = 1.15;
 const JUMP = 1.1;
 const MAX_SPEED = 6.5;
 const HAND = 0.06, SLIDE = 0.03, UNSTICK = 1, HISTORY = 8, MIN_SPEED = 0.4;
+const SKIN_DEPTH = 0.012;      // a hand this close to a surface stays in contact
 const velocity = V(), history = [], head = V();
 const menu = { fly:false, platforms:false, low:false, size:0, boost:false };
 let wasHolding = false, turned = false;
@@ -477,7 +478,7 @@ function move(dt) {
     if (!h.source) { h.anchor = h.last = null; h.touch = false; continue; }
     const now = handTarget(h).add(rig.position);
     if (!h.last) { h.last = now.clone(); h.touch = false; }
-    const hit = sweepHand(h.last, now.clone().add(sink));
+    const hit = sweepHand(h.last, now.clone().add(h.touch ? h.normal.clone().multiplyScalar(-SKIN_DEPTH) : sink));
     let step = null;
     if (hit && !hit.slip) {
       step = (h.touch ? h.last : hit.p).clone().sub(now);
@@ -494,7 +495,7 @@ function move(dt) {
   for (const h of hands) {
     if (!h.source) continue;
     const now = handTarget(h).add(rig.position);
-    const hit = sweepHand(h.last, now);
+    const hit = sweepHand(h.last, h.touch ? now.clone().addScaledVector(h.normal, -SKIN_DEPTH) : now);
     const touching = !!hit && !hit.slip && now.distanceTo(hit.p) < UNSTICK;
     if (touching) {                             // one tap per real slap, not one per tremor
       if (performance.now() - (h.touched || 0) > 150) { buzz(h); if (audio) hiss(700,0.15,0.06); }
