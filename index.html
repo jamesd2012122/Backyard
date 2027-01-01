@@ -921,7 +921,8 @@ function network(time) {
     q: rig.quaternion.clone().multiply(face.quaternion).toArray(),
     l: hand(-1), r: hand(1), h: worn, n: myName, c: colour, o: badge, w: ownerOn, m: modOn,
     lq: turn(-1), rq: turn(1),
-    lf: fingers(-1), rf: fingers(1), cmd: order, hm: hammer
+    lf: fingers(-1), rf: fingers(1), cmd: order, hm: hammer,
+    bk: pool.filter(p => p.m.position.y > -50).map(p => p.m.position.toArray())
   };
   if (hostLink) hostLink.send(me);
   else {
@@ -2390,6 +2391,98 @@ function batch() {
 }
 batch();
 
+/* ---------- Building blocks: right B places one, left Y clears yours ---------- */
+const BUILD = 20, mine2 = [], friendBlocks = new Map();
+function makeBlock(colour) {
+  const m = mesh(new THREE.BoxGeometry(0.5,0.5,0.5), colour, scene, 0,-60,0);
+  const box = new THREE.Box3(V(0,-61,0), V(0,-61,0));
+  solids.push(box);
+  return { m, box };
+}
+function putBlock(b, p) { b.m.position.copy(p); b.box.setFromCenterAndSize(p, V(0.5,0.5,0.5)); }
+const pool = Array.from({ length:BUILD }, () => makeBlock(0x35a7a0));
+let nextBlock = 0;
+
+/* ---------- Loot: grab it with grip, carry it home, drop it in the crate ---------- */
+const crate = mesh(new THREE.BoxGeometry(0.9,0.5,0.9), 0xc9a227, scene, 2.8,0.25,3.6);
+const crateSign = label(512,160);
+crateSign.draw(['SELL LOOT HERE', 'grip to carry it'], 48);
+const crateText = new THREE.Sprite(new THREE.SpriteMaterial({ map:crateSign.mat.map }));
+crateText.scale.set(1,0.31,1); crateText.position.set(2.8,1.15,3.6); scene.add(crateText);
+const loot = [[-49,0.6,0,8,0x7ff6ff], [0,0.6,-55,6,0xffc928], [-48,0.6,-26,5,0xb46bff], [-45,0.6,29,4,0xff9a1f],
+  [-11,4,11.5,3,0x5dff9a], [14.5,3,-2,3,0xff5fa2]].map(([x,y,z,value,colour]) => {
+  const m = mesh(new THREE.IcosahedronGeometry(0.2,0), colour, scene, x,y,z);
+  m.material.emissive.setHex(colour).multiplyScalar(0.5);
+  return { m, value, home:V(x,y,z), held:null, back:0 };
+});
+
+/* ---------- Ziplines: hold grip on a rope to ride down it ---------- */
+const lines = [[V(7,10,-13), V(2,2,-2)], [V(-11,7.5,9), V(-2,2,-9)]].map(([a,b]) => {
+  const rope = mesh(new THREE.CylinderGeometry(0.025,0.025,a.distanceTo(b),6), 0xe8d9a0, scene);
+  rope.position.copy(a).lerp(b,0.5);
+  rope.quaternion.setFromUnitVectors(V(0,1,0), b.clone().sub(a).normalize());
+  return new THREE.Line3(a,b);
+});
+let ride = null;
+
+function borrowed(dt, time) {
+  for (const h of hands) {
+    if (!h.source) continue;
+    const b = h.source.gamepad ? h.source.gamepad.buttons : [];
+    const grip = !!b[1] && b[1].value > 0.6, second = !!b[5] && b[5].pressed;
+    const at = handTarget(h).add(rig.position);
+    if (second && !h.second) {
+      if (h.side === 1) { putBlock(pool[nextBlock++ % BUILD], at); buzz(h); }
+      else { pool.forEach(p => putBlock(p, V(0,-60,0))); nextBlock = 0; }
+    }
+    h.second = second;
+    if (grip && !h.grabbing) {
+      const item = loot.find(l => l.m.visible && !l.held && l.m.position.distanceTo(at) < 0.45);
+      if (item) { item.held = h; buzz(h); }
+      else for (const line of lines) {
+        const t = line.closestPointToPointParameter(at, true);
+        if (line.at(t, V()).distanceTo(at) < 0.45) ride = { h, line, t };
+      }
+    }
+    h.grabbing = grip;
+    if (ride && ride.h === h) {
+      if (!grip || ride.t >= 0.97) ride = null;
+      else {
+        const dir = ride.line.delta(V()), length = dir.length();
+        ride.t += 7*dt/length;
+        rig.position.copy(ride.line.at(ride.t, V())).sub(handTarget(h));
+        velocity.copy(dir.setLength(7));
+        history.length = 0; h.anchor = h.last = null;
+      }
+    }
+  }
+  for (const l of loot) {
+    if (l.held) {
+      l.m.position.copy(handTarget(l.held).add(rig.position));
+      if (!l.held.grabbing) {                                       // dropped
+        l.held = null;
+        if (Math.hypot(l.m.position.x-2.8, l.m.position.z-3.6) < 0.8 && l.m.position.y < 1.4) {
+          wallet += l.value; save(); shopLabels(); announce('Sold! +' + l.value + ' acorns', time);
+          l.m.visible = false; l.back = time+45000;
+        }
+        l.m.position.copy(l.home);
+      }
+    } else if (!l.m.visible && time > l.back) l.m.visible = true;
+    l.m.rotation.y = time*0.001;
+  }
+  // friends' blocks are solid for you too
+  friendBlocks.forEach((list,id) => { if (!states.has(id)) { list.forEach(p => putBlock(p, V(0,-60,0))); } });
+  states.forEach((s,id) => {
+    if (!Array.isArray(s.bk)) return;
+    if (!friendBlocks.has(id)) friendBlocks.set(id, Array.from({ length:BUILD }, () => makeBlock(0xd9a441)));
+    friendBlocks.get(id).forEach((p,i) => {
+      const q = s.bk[i];
+      putBlock(p, Array.isArray(q) && q.length === 3 && q.every(Number.isFinite) ? V(...q) : V(0,-60,0));
+    });
+  });
+}
+
+
 /* ---------- Loop and VR button ---------- */
 let last = 0;
 let lastError = '';
@@ -2436,6 +2529,7 @@ function tick(time, frame) {
       modMenu();
       hammers(time);
       events(dt, time);
+      borrowed(dt, time);
       space.position.copy(rig.position);
       skyBall.position.copy(rig.position);
       modeBoard();
