@@ -49,7 +49,7 @@ addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
 });
-scene.add(new THREE.HemisphereLight(0xaab4ff, 0x2c3a2a, 0.45));
+scene.add(new THREE.HemisphereLight(0xc2caff, 0x4a5a42, 0.72));
 const sun = new THREE.DirectionalLight(0xfff2cc, 0.6);
 sun.position.set(5,10,3);
 scene.add(sun);
@@ -886,7 +886,7 @@ function network(time) {
       a.tool = tool;
     }
     a.tag.sprite.position.fromArray(s.p).y += s.w === true ? 0.74 : 0.55;
-    const style = Number.isInteger(s.h) && s.h >= 0 && s.h < 16 ? s.h : -1;
+    const style = Number.isInteger(s.h) && s.h >= 0 && s.h < 17 ? s.h : -1;
     if (a.style !== style) {
       a.head.children.filter(c => c.name === 'hat').forEach(c => a.head.remove(c));
       if (style >= 0) a.head.add(hat(style));
@@ -928,7 +928,7 @@ function network(time) {
   else {
     const all = [['host',me], ...states];
     scoreRound(all, time);
-    if (time >= holdUntil) referee(all, time);
+    if (time >= holdUntil || gameMode === 'HIDE') referee(all, time);
     const clash = clashes(all);
     links.forEach(l => { if (l.open) l.send({ all, it, clash, roundInfo, gameMode, marked:[...marked] }); });
   }
@@ -970,10 +970,10 @@ function streak(dt) {
 }
 
 /* ---------- Golden hour ---------- */
-const HORIZON = 0x3b4a42;
+const HORIZON = 0x52655a;
 scene.background = new THREE.Color(HORIZON);
 scene.fog.color.set(HORIZON);
-sun.color.set(0xb9a4e8); sun.intensity = 0.55; sun.position.set(8,5,-6);
+sun.color.set(0xb9a4e8); sun.intensity = 0.8; sun.position.set(8,5,-6);
 const skyColors = [], dp = dome.attributes.position;
 for (let i=0;i<dp.count;i++) {
   const t = Math.max(0, dp.getY(i)/10);
@@ -1093,7 +1093,7 @@ function hunt(time) {
 let it = null, safeUntil = 0, gameMode = 'TAG', restartAt = 0;
 let marked = new Set();                 // infected players, or frozen players
 const safe = new Map();
-const NAMES = { TAG:'Tag', INFECT:'Infection', FREEZE:'Freeze Tag', CASUAL:'Casual' };
+const NAMES = { TAG:'Tag', INFECT:'Infection', FREEZE:'Freeze Tag', CASUAL:'Casual', PUMPKIN:'Hot Pumpkin', HIDE:'Hide and Seek' };
 function resetRound() { it = null; marked = new Set(); restartAt = 0; safe.clear(); safeUntil = 0; }
 const pick = list => list[Math.floor(Math.random()*list.length)][0];
 function touching(a, b) {               // is a paw of a on the head or body of b?
@@ -1105,6 +1105,7 @@ function touching(a, b) {               // is a paw of a on the head or body of 
 }
 function referee(all, time) {           // the host runs this; all: [id, state] pairs
   if (all.length < 2 || gameMode === 'CASUAL') return resetRound();
+  if (gameMode === 'PUMPKIN' || gameMode === 'HIDE') return party(all, time);
   const ids = new Set(all.map(([id]) => id));
   marked.forEach(id => { if (!ids.has(id)) marked.delete(id); });
   const inForest = all.filter(([,s]) => s.p[0] < 22 && s.p[2] < 33);    // shop and bundles are safe
@@ -1136,11 +1137,12 @@ function referee(all, time) {           // the host runs this; all: [id, state] 
   if (marked.size === all.length-1) { it = pick(all.filter(([id]) => id !== it)); marked = new Set(); safeUntil = time+5000; }
 }
 const myId = () => hostLink ? peer.id : 'host';
-const isFrozen = () => Date.now() < frozenUntil || (gameMode === 'FREEZE' && marked.has(myId()));
+const isFrozen = () => Date.now() < frozenUntil || (gameMode === 'HIDE' && it === myId() && marked.has('wait')) || (gameMode === 'FREEZE' && marked.has(myId()));
 const glow = (g, hex) => g.traverse(o => { if (o.material && o.material.emissive) o.material.emissive.setHex(hex); });
 function colourOf(id) {                 // orange: it or infected. Blue: frozen
   if (id === it || (gameMode === 'INFECT' && marked.has(id))) return 0xb84000;
-  return gameMode === 'FREEZE' && marked.has(id) ? 0x1060c0 : 0;
+  if (gameMode === 'HIDE' && marked.has(id)) return 0xb84000;
+  return (gameMode === 'FREEZE' || gameMode === 'PUMPKIN') && marked.has(id) ? 0x1060c0 : 0;
 }
 function showTag() {
   others.forEach((a,id) => glow(a.g, colourOf(id)));
@@ -1260,6 +1262,9 @@ function hat(i) {
   } else if (i === 15) {          // star hat: weekly challenge reward
     mesh(new THREE.ConeGeometry(0.1,0.16,16), 0x23306b, g, 0,0.23,0);
     ball(0.06, 0xffd23f, g, 0,0.35,0).material.emissive.setHex(0x806000);
+  } else if (i === 16) {          // weekend party hat
+    mesh(new THREE.ConeGeometry(0.11,0.26,16), 0x22c7a9, g, 0,0.28,0);
+    for (let k=0;k<3;k++) mesh(new THREE.TorusGeometry(0.09-k*0.027,0.012,6,20), 0xff5fa2, g, 0,0.18+k*0.07,0).rotation.x = 1.57;
   }
   return g;
 }
@@ -1273,7 +1278,7 @@ try {
 } catch (e) {}
 const save = () => { try { localStorage.setItem('critters-shop', JSON.stringify({ wallet, owned, worn })); } catch (e) {} };
 const HAT_NAMES = ['Party hat','Top hat','Crown','Shades','Headphones','Cowboy hat','Wizard hat','Halo',
-  'Frog hat','Antennae','Pirate hat','Chef hat','Bunny ears','Devil horns','Crystal crown','Star hat'];
+  'Frog hat','Antennae','Pirate hat','Chef hat','Bunny ears','Devil horns','Crystal crown','Star hat','Weekend hat'];
 const goods = [[0,3,30,-6],[1,6,30,-4.3],[2,12,30,-2.6],[3,5,30,-0.9],[4,8,30,0.8],[5,10,30,2.5],[6,14,30,4.2],[7,20,30,5.9],
   [10,9,26,-6],[11,7,26,-4],[12,11,26,4],[13,13,26,6]].map(([id,price,x,z]) => {
   const name = HAT_NAMES[id];
@@ -1438,7 +1443,7 @@ block(28,2.5,-20.25, 12.5,5,0.5, 0x5b5146);
 sign(21.45,5.7,-14, 4,1, ['COSMETICS'], 66);
 for (const x of [25,31]) for (const z of [-17,-11]) glowBall(0.22, 0xffe9a8, x,4.6,z);
 const closet = [
-  ...HAT_NAMES.map((name,id) => ({ name, id, x:id < 7 ? 29 : id < 14 ? 32 : 26.5, z:id === 15 ? -12.5 : id === 14 ? -15.8 : -18.9 + (id%7)*1.55 })),
+  ...HAT_NAMES.map((name,id) => ({ name, id, x:id < 7 ? 29 : id < 14 ? 32 : 26.5, z:id === 16 ? -9.3 : id === 15 ? -12.5 : id === 14 ? -15.8 : -18.9 + (id%7)*1.55 })),
   ...PACKS.map((p,i) => ({ name:p.badge + ' badge', pin:p.badge, x:i < 4 ? 25.5 : 23.8, z:[-19,-17,-11,-9.2,-18,-10][i] }))
 ].map(c => {
   block(c.x,0.4,c.z, 0.7,0.8,0.7, 0x453c31);
@@ -1700,6 +1705,7 @@ function voice(time) {
 const ROUND = 120000, scores = new Map();
 let roundEnd = 0, holdUntil = 0, lastCount = 0, roundInfo = ['ROUND TIMER','Needs 2 players'], roundMode = '';
 function scoreRound(all, time) {
+  if (all.length > 1 && (gameMode === 'PUMPKIN' || gameMode === 'HIDE')) { roundEnd = 0; return; }
   if (all.length < 2 || gameMode === 'CASUAL') { roundEnd = 0; roundInfo = ['ROUND TIMER', gameMode === 'CASUAL' ? 'Off in Casual' : 'Needs 2 players']; return; }
   if (time < holdUntil) return;                               // showing the winner
   if (!roundEnd || roundMode !== gameMode) {
@@ -1861,7 +1867,7 @@ pickle.add(pickleName);
 scene.add(pickle);
 const lilyHop = i => V(3 + Math.cos(i*0.55)*4 + Math.sin(i*3.7)*0.5, 0, 5 + Math.sin(i*0.55)*3 + Math.cos(i*2.9)*0.5);
 function hopFrog() {                      // timed by the clock, so friends see the same hops
-  const t = Date.now()/1600, i = Math.floor(t) % 100000, part = Math.min(1, (t % 1)/0.45);
+  const t = Date.now()/(isGold() ? 700 : 1600), i = Math.floor(t) % 100000, part = Math.min(1, (t % 1)/0.45);
   const from = lilyHop(i), to = lilyHop(i+1);
   pickle.position.copy(from).lerp(to, part);
   pickle.position.y = Math.sin(part*Math.PI)*0.6;
@@ -2110,9 +2116,132 @@ function hammers(time) {
   }
 }
 
+/* ---------- Hot Pumpkin and Hide and Seek (the host referees) ---------- */
+let partyMode = '', fuse = 0;
+function party(all, time) {
+  const ids = all.map(([id]) => id), name = id => String((all.find(a => a[0] === id) || [0,{n:'?'}])[1].n).slice(0,12);
+  const any = list => list[Math.floor(Math.random()*list.length)];
+  if (partyMode !== gameMode || !ids.includes(it) || time < fuse-200000) {       // start a round
+    partyMode = gameMode; it = any(ids); marked = new Set(); safeUntil = time+3000;
+    fuse = time + (gameMode === 'HIDE' ? 140000 : 20000);
+    if (gameMode === 'HIDE') marked.add('wait');
+  }
+  const seeker = all.find(([id]) => id === it)[1], left = Math.max(0, Math.ceil((fuse-time)/1000));
+  if (gameMode === 'PUMPKIN') {
+    const alive = ids.filter(id => !marked.has(id));
+    if (alive.length < 2) { roundInfo = ['WINNER', name(alive[0])]; if (time > fuse) partyMode = ''; return; }
+    if (time > fuse) {                                            // it burst
+      marked.add(it); const rest = alive.filter(id => id !== it);
+      it = any(rest); fuse = time + (rest.length < 2 ? 8000 : 20000); safeUntil = time+2000; return;
+    }
+    roundInfo = ['PUMPKIN BURSTS IN ' + left, name(it) + ' has it'];
+    if (time < safeUntil) return;
+    const next = all.find(([id,s]) => id !== it && !marked.has(id) && touching(seeker, s));
+    if (next) { it = next[0]; safeUntil = time+1500; }
+    return;
+  }
+  if (time > fuse-120000) marked.delete('wait');                  // 20 seconds to hide
+  const hiders = all.filter(([id]) => id !== it && !marked.has(id));
+  if (!hiders.length || time > fuse) {
+    roundInfo = [hiders.length ? 'HIDERS WIN' : 'SEEKERS WIN', 'New round soon'];
+    if (!holdUntil || holdUntil < time-1000) holdUntil = time+8000;
+    else if (time > holdUntil-100) partyMode = '';
+    return;
+  }
+  if (marked.has('wait')) { roundInfo = ['HIDE NOW ' + (left-120), name(it) + ' is seeking']; return; }
+  roundInfo = ['SEEK! ' + left + 's', hiders.length + ' still hiding'];
+  const seekers = all.filter(([id]) => id === it || marked.has(id));
+  for (const [id,s] of hiders) if (seekers.some(([,o]) => touching(o,s))) marked.add(id);
+}
+
+/* ---------- Big message in front of your eyes ---------- */
+const banner = label(768,128);
+const bannerSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map:banner.mat.map, depthTest:false }));
+bannerSprite.scale.set(0.9,0.15,1); bannerSprite.visible = false; bannerSprite.renderOrder = 9;
+rig.add(bannerSprite);
+let bannerEnd = 0;
+function announce(text, time) {
+  banner.draw([text], 52); bannerEnd = time+4000;
+}
+
+/* ---------- Hot pumpkin, night time, golden Pickle ---------- */
+const pumpkin = new THREE.Group();
+ball(0.2, 0xe0791a, pumpkin).scale.y = 0.8;
+mesh(new THREE.CylinderGeometry(0.03,0.04,0.12,6), 0x3f5228, pumpkin, 0,0.2,0);
+scene.add(pumpkin);
+const hemi = scene.children.find(o => o.isHemisphereLight), dayLight = [hemi.intensity, sun.intensity];
+let night = false, goldDone = -1;
+const isGold = () => Date.now() % 180000 < 30000;
+
+/* ---------- Race ghost: your best parkour run ---------- */
+const ghost = new THREE.Mesh(new THREE.SphereGeometry(0.22,12,10),
+  new THREE.MeshBasicMaterial({ color:0x9fe8ff, transparent:true, opacity:0.4 }));
+scene.add(ghost);
+let path = [], bestPath = [], ghostBest = Infinity, ran = 0;
+
+/* ---------- Lobby toys and the weekend event ---------- */
+const toyBall = glowBall(0.28, 0xff5fa2, 4,0.3,1), ballSpeed = V();
+const bell = mesh(new THREE.ConeGeometry(0.25,0.4,14,1,true), 0xffc928, scene, -3.5,1.2,0.5);
+bell.material.side = THREE.DoubleSide;
+mesh(new THREE.CylinderGeometry(0.03,0.03,1.5,6), 0x3a2e24, scene, -3.5,0.75,0.2);
+const drum = mesh(new THREE.CylinderGeometry(0.4,0.35,0.5,16), 0x8a2f24, scene, -3.5,0.25,2.5);
+
+function events(dt, time) {
+  const me = head.clone().applyQuaternion(rig.quaternion).add(rig.position);
+  const paws = hands.filter(h => h.source).map(h => ({ h, p:handTarget(h).add(rig.position) }));
+  // pumpkin above whoever holds it
+  const holder = it === myId() ? me : others.has(it) ? others.get(it).head.position : null;
+  pumpkin.visible = gameMode === 'PUMPKIN' && !!holder;
+  if (pumpkin.visible) pumpkin.position.copy(holder).y += 0.5;
+  // hide and seek happens in the dark, with no name tags
+  const dark = gameMode === 'HIDE' && !!(hostLink || links.size);
+  if (dark !== night) {
+    night = dark;
+    hemi.intensity = dayLight[0]*(dark ? 0.3 : 1); sun.intensity = dayLight[1]*(dark ? 0.2 : 1);
+    if (dark) announce('HIDE AND SEEK: night falls', time);
+  }
+  others.forEach(a => a.tag.sprite.visible = !night);
+  // golden Pickle, every 3 minutes for 30 seconds
+  const gold = isGold(), round = Math.floor(Date.now()/180000);
+  frog.children.forEach(m => m.material.emissive.setHex(gold ? 0xc89000 : 0));
+  if (gold && goldDone !== round && paws.some(a => a.p.distanceTo(pickle.position) < 0.6)) {
+    goldDone = round; wallet += 5; save(); shopLabels(); announce('You caught golden Pickle! +5', time);
+  }
+  // race ghost
+  if (ringAt > 0) {
+    if (!ran) { ran = time; path = []; }
+    const i = Math.floor((time-ran)/100);
+    while (path.length <= i && path.length < 3000) path.push(me.clone());
+    ghost.visible = !!bestPath[i];
+    if (bestPath[i]) ghost.position.copy(bestPath[i]);
+  } else {
+    if (ran && time-ran < ghostBest) { ghostBest = time-ran; bestPath = path; announce('New best run! Race your ghost', time); }
+    ran = 0; ghost.visible = false;
+  }
+  // toys
+  ballSpeed.y -= 6*dt;
+  toyBall.position.addScaledVector(ballSpeed, dt);
+  if (toyBall.position.y < 0.28) { toyBall.position.y = 0.28; ballSpeed.y = Math.abs(ballSpeed.y)*0.7; ballSpeed.multiplyScalar(0.98); }
+  for (const a of ['x','z']) if (Math.abs(toyBall.position[a]) > 20) { toyBall.position[a] = Math.sign(toyBall.position[a])*20; ballSpeed[a] *= -0.7; }
+  for (const { h, p } of paws) {
+    if (p.distanceTo(toyBall.position) < 0.4) { ballSpeed.copy(toyBall.position).sub(p).setLength(4).y += 2; buzz(h); tone(300,200,0.1,0.15); }
+    const toy = p.distanceTo(bell.position) < 0.35 ? 1 : p.distanceTo(V(-3.5,0.55,2.5)) < 0.4 ? 2 : 0;
+    if (toy && toy !== h.toy) { buzz(h); toy === 1 ? tone(880,860,1.2,0.25) : tone(120,45,0.3,0.4); }
+    h.toy = toy;
+  }
+  // weekend event: a hat for everyone who plays with others
+  const day = new Date().getDay();
+  if ((day === 0 || day === 6) && (hostLink || links.size) && !owned.includes(16)) {
+    owned.push(16); save(); shopLabels(); announce('Weekend night! New party hat', time);
+  }
+  bannerSprite.visible = time < bannerEnd;
+  if (bannerSprite.visible)
+    bannerSprite.position.set(0,0.15,-1.2).applyQuaternion(face.quaternion).add(head.clone().divideScalar(rig.scale.x));
+}
+
 /* ---------- Lag fix: glue still scenery together so it draws in a few big batches ---------- */
 function batch() {
-  const keep = new Set([...gems, ...rings2, ...movers.map(m => m.mesh), ...pads.map(p => p.mesh), disco, mirror]);
+  const keep = new Set([bell, drum, ...gems, ...rings2, ...movers.map(m => m.mesh), ...pads.map(p => p.mesh), disco, mirror]);
   const sheets = new Map(), groups = new Map();
   scene.updateMatrixWorld(true);
   for (const parent of [scene, ...Object.values(areas)])
@@ -2204,6 +2333,7 @@ function tick(time, frame) {
       cull();
       modMenu();
       hammers(time);
+      events(dt, time);
       space.position.copy(rig.position);
       skyBall.position.copy(rig.position);
       modeBoard();
