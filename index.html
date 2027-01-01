@@ -49,7 +49,7 @@ addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
 });
-scene.add(new THREE.HemisphereLight(0xc2caff, 0x4a5a42, 0.72));
+scene.add(new THREE.HemisphereLight(0xbac2f8, 0x404e3a, 0.6));
 const sun = new THREE.DirectionalLight(0xfff2cc, 0.6);
 sun.position.set(5,10,3);
 scene.add(sun);
@@ -133,13 +133,13 @@ for (let k=0;k<160;k++) {                                   // moss creeping ove
   bc.fillRect(Math.random()*128, 256-Math.random()*Math.random()*90, 4, 4);
 }
 function wall(x,z,w,d,from=0) {
-  const t = new THREE.CanvasTexture(bricks), h = 12-from;
+  const t = new THREE.CanvasTexture(bricks), h = 18-from;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.repeat.set(Math.max(w,d), h/3);
   const m = block(x,from+h/2,z, w,h,d, 0xffffff).material;
   m.map = m.bumpMap = t;
   m.bumpScale = 0.05;
-  block(x,12.25,z, w+0.3,0.5,d+0.3, 0xbfe8ff, true);         // slippery top
+  block(x,18.25,z, w+0.3,0.5,d+0.3, 0xbfe8ff, true);         // slippery top
 }
 wall(0,32, 45,1);
 wall(-12.75,-32, 19.5,1); wall(12.75,-32, 19.5,1); wall(0,-32, 6,1, 5);
@@ -969,10 +969,10 @@ function streak(dt) {
 }
 
 /* ---------- Golden hour ---------- */
-const HORIZON = 0x52655a;
+const HORIZON = 0x47594e;
 scene.background = new THREE.Color(HORIZON);
 scene.fog.color.set(HORIZON);
-sun.color.set(0xb9a4e8); sun.intensity = 0.8; sun.position.set(8,5,-6);
+sun.color.set(0xb9a4e8); sun.intensity = 0.68; sun.position.set(8,5,-6);
 const skyColors = [], dp = dome.attributes.position;
 for (let i=0;i<dp.count;i++) {
   const t = Math.max(0, dp.getY(i)/10);
@@ -1025,12 +1025,12 @@ function planet(radius, texture, x,y,z) {
   space.add(m);
   return m;
 }
-planet(2.6, paint('#cfd0d6', blotches(70,9,'rgba(90,92,104,0.45)')), -0.5,0.75,-1);          // Moon
+planet(2.6, paint('#cfd0d6', blotches(70,9,'rgba(90,92,104,0.45)')), -0.5,1.4,-1);          // Moon
 planet(1.7, paint('#c1542f', g => { blotches(45,14,'rgba(110,40,25,0.4)')(g);
-  g.fillStyle = '#f2ece8'; g.fillRect(0,0,256,9); }), 1,0.85,-0.6);                            // Mars
+  g.fillStyle = '#f2ece8'; g.fillRect(0,0,256,9); }), 1,1.5,-0.6);                            // Mars
 planet(4.2, paint('#d9b48c', g => { bands(['#a9744f','#ead7bd','#c08a5e','#f0e2cc','#b5754a','#e6cfae','#9c6b4d'])(g);
-  spot(g, 170,82, 20,11, '#b0442c'); }), 1,0.95,0.7);                                         // Jupiter
-const saturn = planet(3, paint('#dcc48f', bands(['#c4a56c','#efe0b4','#cfb27a','#e9d7a5','#bd9c66'])), -1,0.9,0.5);
+  spot(g, 170,82, 20,11, '#b0442c'); }), 1,1.6,0.7);                                         // Jupiter
+const saturn = planet(3, paint('#dcc48f', bands(['#c4a56c','#efe0b4','#cfb27a','#e9d7a5','#bd9c66'])), -1,1.55,0.5);
 const rings = new THREE.Mesh(new THREE.RingGeometry(3.9,6,64),
   new THREE.MeshBasicMaterial({ color:0xd8c59a, side:THREE.DoubleSide, transparent:true, opacity:0.75, fog:false }));
 rings.rotation.x = 1.25; rings.rotation.y = 0.35;
@@ -1880,8 +1880,8 @@ function pad(x,z) {                            // bouncy mushroom
 }
 // graveyard (south)
 block(0,-0.5,-47.5, 44,1,30, 0x34342c);
-for (const s of [-1,1]) block(s*22,4,-47.5, 1,8,30, FENCE);
-block(0,4,-62.5, 45,8,1, FENCE);
+for (const s of [-1,1]) block(s*22,7,-47.5, 1,14,30, FENCE);
+block(0,7,-62.5, 45,14,1, FENCE);
 for (let i=0;i<40;i++) {
   const x = -17 + (i%8)*4.8, z = -37 - Math.floor(i/8)*5;
   if (Math.abs(x) > 2.5) block(x,0.5,z, 0.8,1+(i%3)*0.2,0.25, 0x6a6e66).rotation.z = Math.sin(i*4)*0.15;
@@ -1894,8 +1894,8 @@ sign(0,5.6,-31.4, 4,1, ['GRAVEYARD'], 64, 0);
 // pumpkin farm (north west) and mushroom grove (south west)
 for (const s of [-1,1]) {
   block(-37.5,-0.5,s*22, 30,1,20, s > 0 ? 0x5a4326 : 0x2f4230);
-  block(-53,4,s*22, 1,8,20, FENCE);
-  for (const d of [11.8,32]) block(-37.5,4,s*d, 30,8,0.6, FENCE);
+  block(-53,7,s*22, 1,14,20, FENCE);
+  for (const d of [11.8,32]) block(-37.5,7,s*d, 30,14,0.6, FENCE);
   sign(-21.4,5.6,s*23, 4,1, [s > 0 ? 'PUMPKIN FARM' : 'MUSHROOM GROVE'], 52, Math.PI/2);
 }
 for (let i=0;i<28;i++) {                                        // pumpkins
@@ -1983,6 +1983,81 @@ for (const [x,z] of [[-28,26],[-35,16],[-44,28]]) pad2(x,z, 0xe3c05a);
 sign(0,4.2,-32.6, 3,0.8, ['BACK TO SWAMP'], 52, Math.PI);
 for (const z of [-23,0,23]) sign(-22.6,4.2,z, 3,0.8, ['BACK TO SWAMP'], 52);
 for (const z of [-14,0,14]) sign(22.6,4.2,z, 3,0.8, ['BACK TO SWAMP'], 52, Math.PI/2);
+
+/* ---------- A different entrance for every map ---------- */
+// u = left/right of the doorway, y = height, out = distance from the wall into the swamp
+function entrance(wx,wz, fx,fz) {
+  const at = (u,y,out) => [wx + fx*out - fz*u, y, wz + fz*out + fx*u];
+  const size = (w,h,d) => fx ? [d,h,w] : [w,h,d];
+  const add = (geo,c,u,y,out) => mesh(geo, c, scene, ...at(u,y,out));
+  return {
+    post:(u,y,out,w,h,d,c) => block(...at(u,y,out), ...size(w,h,d), c),                    // solid
+    box:(u,y,out,w,h,d,c) => add(new THREE.BoxGeometry(...size(w,h,d)), c, u,y,out),       // scenery
+    orb:(u,y,out,r,c) => add(new THREE.SphereGeometry(r,10,8), c, u,y,out),
+    cone:(u,y,out,r,h,c) => add(new THREE.ConeGeometry(r,h,8), c, u,y,out),
+    tube:(u,y,out,r,h,c) => add(new THREE.CylinderGeometry(r,r,h,12), c, u,y,out)
+  };
+}
+const shine = (m, k=0.7) => (m.material.emissive.copy(m.material.color).multiplyScalar(k), m);
+const pair = f => [-1,1].forEach(f);
+
+const yard = entrance(0,-31.5, 0,1);                     // graveyard: iron gate and skulls
+pair(s => {
+  yard.post(s*3.5,2.6,0.4, 0.8,5.2,0.8, 0x6a6e66);
+  yard.orb(s*3.5,5.6,0.4, 0.4,0xe8e2d0);
+  pair(e => yard.orb(s*3.5+e*0.14,5.65,0.75, 0.09,0x111111));
+  for (let i=0;i<4;i++) yard.box(s*(4.2+i*0.4),1.4,0.4, 0.09,2.8,0.09, 0x1c1c22);
+});
+for (let i=-6;i<=6;i++) yard.cone(i*0.5,4.6,0.2, 0.09,0.8,0x1c1c22).rotation.x = Math.PI;
+
+const farm = entrance(-21.5,23, 1,0);                    // pumpkin farm: red barn door
+pair(s => {
+  farm.post(s*3.4,2.5,0.3, 0.6,5,0.6, 0x8f2a20);
+  farm.box(s*3.4,2.5,0.62, 0.15,4.9,0.04, 0xf2ead8);
+  [[0.55,0.45],[1.35,0.33],[1.95,0.22]].forEach(([y,r]) => shine(farm.orb(s*4.3,y,0.7, r,0xd9731a),0.25));
+});
+farm.box(0,4.75,0.3, 7.4,0.4,0.6, 0x8f2a20);
+for (let i=-3;i<=3;i++) farm.box(i,4.35,0.35, 0.6,0.45,0.1, 0xe3c05a);
+
+const grove = entrance(-21.5,-23, 1,0);                  // mushroom grove: giant glowing toadstools
+pair(s => {
+  grove.post(s*3.6,2.2,0.7, 0.7,4.4,0.7, 0xcfc2a4);
+  shine(grove.orb(s*3.6,4.5,0.7, 1.2,0x9a4fc0),0.35).scale.y = 0.55;
+  for (let i=0;i<5;i++) shine(grove.orb(s*(3.2+i*0.25),0.25+(i%2)*0.15,1.6, 0.18,0x5dff9a));
+});
+for (let i=-5;i<=5;i++) shine(grove.orb(i*0.6,4.4+Math.cos(i*0.3)*0.5,0.25, 0.13,i%2 ? 0x5dff9a : 0xb46bff));
+
+const cavern = entrance(-21.5,0, 1,0);                   // caves: jagged rock mouth and crystals
+pair(s => {
+  for (let i=0;i<5;i++) cavern.post(s*(3.5+(i%2)*0.35),0.5+i,0.35, 1.2-i*0.1,1,0.7+(i%3)*0.15, 0x4a4650);
+  for (let i=0;i<3;i++) shine(cavern.cone(s*(4.5+i*0.3),0.5+i*0.15,0.8, 0.2,1+i*0.3,0x35e0ff)).rotation.x = s*(i-1)*0.25;
+});
+for (let i=-5;i<=5;i++) cavern.cone(i*0.6,4.55-(i&1)*0.25,0.35, 0.3,0.9+(i&1)*0.5,0x4a4650).rotation.x = Math.PI;
+
+const store = entrance(21.5,0, -1,0);                    // shop: striped awning and lamps
+pair(s => {
+  store.post(s*3.3,2.3,0.3, 0.4,4.6,0.4, 0x80522f);
+  shine(store.orb(s*3.3,3.4,0.75, 0.25,0xffd27a));
+  store.post(s*4.4,0.45,0.7, 0.9,0.9,0.9, 0xd9a441);
+});
+for (let i=0;i<10;i++) store.box(-3.15+i*0.7,4.75,0.7, 0.7,0.14,1.4, i%2 ? 0xf5f5f5 : 0xd92b2b);
+
+const gifts = entrance(21.5,14, -1,0);                   // bundles: stacked presents
+pair(s => [[0.75,1.5,0xd92b6b],[2.1,1.2,0x2b7fd9],[3.15,0.9,0x3fae5a]].forEach(([y,w,c]) => {
+  gifts.post(s*3.8,y,0.8, w,w,w, c);
+  gifts.box(s*3.8,y,0.8, w*0.2,w+0.04,w+0.04, 0xffd23f);
+}));
+pair(s => gifts.box(s*0.8,4.65,0.25, 1.5,0.45,0.15, 0xffd23f).rotation.x = s*0.35);
+shine(gifts.orb(0,4.65,0.3, 0.35,0xffd23f),0.3);
+
+const closetDoor = entrance(21.5,-14, -1,0);             // cosmetics: giant top hats
+pair(s => {
+  closetDoor.post(s*3.4,2.2,0.4, 0.6,4.4,0.6, 0x5b1f8f);
+  closetDoor.tube(s*3.4,4.5,0.75, 0.95,0.14,0x1b1d22);
+  closetDoor.tube(s*3.4,5.1,0.75, 0.6,1.1,0x1b1d22);
+  closetDoor.tube(s*3.4,4.75,0.75, 0.62,0.22,0xd9433f);
+});
+for (let i=-4;i<=4;i++) shine(closetDoor.orb(i*0.65,4.65,0.25, 0.14,[0xff5fa2,0xffd23f,0x35e0ff][(i+4)%3]));
 
 /* ---------- Smoothness: only draw the areas you are in or near ---------- */
 function areaOf(x,z) {
